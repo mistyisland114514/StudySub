@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType><TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF><UseWindowsForms>true</UseWindowsForms><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
+    <AssemblyName>StudySub.Captions</AssemblyName><Version>0.4.6</Version>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>../../packaging/assets/studysub.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup><Using Remove="System.Windows.Forms"/><Using Remove="System.Drawing"/></ItemGroup>
+  <ItemGroup><ProjectReference Include="../StudySub.Captions.Core/StudySub.Captions.Core.csproj" /></ItemGroup>
+  <ItemGroup><Compile Remove="DecoratedBorder.cs" /></ItemGroup>
+  <ItemGroup>
+    <Resource Include="Fonts\NotoSansSC-Regular.otf" />
+    <Resource Include="Fonts\NotoSansSC-Bold.otf" />
+    <Content Include="../../extension-captions/fonts/OFL.txt" Link="Noto-Sans-SC-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

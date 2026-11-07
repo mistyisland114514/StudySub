@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "StudySub 课堂字幕",
+  "version": "0.1.0",
+  "description": "当前标签页的本地英语语音识别。",
+  "minimum_chrome_version": "116",
+  "permissions": ["activeTab", "tabCapture", "sidePanel", "nativeMessaging", "storage", "windows"],
+  "background": {
+    "service_worker": "service-worker.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Open StudySub captions"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  }
+}

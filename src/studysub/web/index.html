@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>StudySub local tab audio test</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/capture.js" defer></script>
+</head>
+<body>
+  <main>
+    <h1>StudySub tab audio prototype</h1>
+    <p class="privacy">
+      Tab audio is sent only to this computer's local receiver for live RMS and
+      frame counts, and optional local ASR if the bridge is started with a model.
+      Audio and captured video are not saved to disk or uploaded. Recognition
+      text is displayed in this page's memory and is not persisted.
+      The browser keeps the selected tab stream active until you stop capture.
+      The picker will ask you to enable tab-audio sharing.
+    </p>
+    <p>
+      For a safe first check, open the <a href="/test-signal" target="_blank" rel="noopener">local test tone page</a>
+      in another tab, play its tone, then select that tab in the browser picker.
+      Stop the tone when finished.
+    </p>
+    <div class="actions">
+      <button id="start" type="button">Choose tab and start</button>
+      <button id="stop" type="button" disabled>Stop capture</button>
+    </div>
+    <p id="status" role="status" aria-live="polite">Stopped</p>
+    <dl>
+      <div><dt>Duration</dt><dd id="duration">0.00 s</dd></div>
+      <div><dt>Frames received</dt><dd id="frames">0</dd></div>
+      <div><dt>RMS</dt><dd id="rms">0.000000</dd></div>
+      <div><dt>Peak</dt><dd id="peak">0.000000</dd></div>
+      <div><dt>Pending local chunks</dt><dd id="pending">0</dd></div>
+    </dl>
+    <section aria-labelledby="recognition-heading">
+      <h2 id="recognition-heading">Live English recognition</h2>
+      <p id="partial" aria-live="polite"></p>
+      <pre id="final" aria-live="polite"></pre>
+    </section>
+    <p class="note">
+      Capture stops at 3 hours. The browser's required display-capture track is
+      not sent to the receiver; this prototype does not request microphone access
+      or interact with course page content.
+    </p>
+  </main>
+</body>
+</html>

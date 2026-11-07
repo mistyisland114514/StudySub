@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>StudySub — 合成音频测试</title>
+<main>
+  <h1>StudySub 合成音频测试</h1>
+  <p>仅播放固定合成英语。没有麦克风、登录或课程内容。</p>
+  <!-- probe-note -->
+  <p id="address"></p>
+  <button id="play" type="button">播放合成英语</button>
+  <button id="stop" type="button">停止</button>
+  <audio id="audio" preload="none" src="target.wav"></audio>
+  <p id="status" role="status">尚未播放</p>
+  <p>预期英文：A neural network learns patterns from training data.
+    The derivative describes how a function changes.
+    In this experiment, only the selected application should be recognized.</p>
+</main>
+<script src="probe.js"></script>
+</html>

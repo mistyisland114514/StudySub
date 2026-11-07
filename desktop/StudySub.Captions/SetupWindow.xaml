@@ -1,0 +1,41 @@
+<Window x:Class="StudySub.Captions.SetupWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="StudySub 首次设置检查" Width="760" Height="680" MinWidth="650" MinHeight="560" WindowStartupLocation="CenterOwner" Background="{DynamicResource AppBackgroundBrush}" FontFamily="Microsoft YaHei UI" FontSize="14">
+  <Grid Margin="22"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <Grid Grid.Row="0" Margin="0,0,0,12"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel><TextBlock Text="首次设置检查" FontSize="23" FontWeight="SemiBold"/><TextBlock TextWrapping="Wrap" Text="检查应用准备情况，再按需完成设置" Margin="0,4,0,0" Foreground="{DynamicResource TextSecondaryBrush}"/><Border Background="{DynamicResource StatusBackgroundBrush}" CornerRadius="8" Padding="10,8" Margin="0,10,0,0"><TextBlock Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Text="本页只检查组件并引导手动设置；不会自动安装软件、改默认设备或启动 Windows 字幕。声音捕获只会在主界面明确点击开始后进行。"/></Border></StackPanel><WrapPanel Grid.Column="1" VerticalAlignment="Top" Margin="12,8,0,0"><TextBlock Text="主题" VerticalAlignment="Center" Margin="0,0,6,0"/><ComboBox x:Name="ThemeSelector" Width="245"/></WrapPanel></Grid>
+    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"><StackPanel>
+      <GroupBox Header="系统与字幕" Margin="0,0,0,10"><StackPanel Margin="12">
+        <TextBlock x:Name="WindowsStatus" Text="正在检查 Windows 版本…" TextWrapping="Wrap"/>
+        <TextBlock x:Name="CaptionStatus" Margin="0,6,0,8" Text="正在检查 Windows 实时字幕…" TextWrapping="Wrap"/>
+        <WrapPanel><Button Content="打开 Windows 实时字幕" Click="OpenCaptionsClick"/><TextBlock VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" Text="仅在点击后打开；语言包状态需你本人确认。"/></WrapPanel>
+        <TextBlock x:Name="LanguageStatus" Margin="0,8,0,0" Text="语言包：需用户确认（程序无法仅凭文件存在判断语言已就绪）。" TextWrapping="Wrap"/>
+      </StackPanel></GroupBox>
+      <GroupBox Header="声音来源准备情况" Margin="0,0,0,10"><StackPanel Margin="12">
+        <TextBlock x:Name="FeatureStatus" Text="本次选择：浏览器标签页音源。" TextWrapping="Wrap"/>
+        <TextBlock x:Name="HelperStatus" Margin="0,5,0,0" Text="声音组件：正在检查…" TextWrapping="Wrap"/>
+        <TextBlock x:Name="CableStatus" Margin="0,4,0,0" Text="VB-CABLE：正在检查…" TextWrapping="Wrap"/>
+        <WrapPanel Margin="0,8,0,0"><Button x:Name="DownloadCableButton" Content="下载并验证官方安装包" Click="DownloadCableClick" IsEnabled="False"/><Button x:Name="InstallCableButton" Content="我已确认：启动 VB-CABLE 安装程序" Click="InstallCableClick" IsEnabled="False"/><Button Content="打开 VB-Audio 官网" Click="OpenCablePageClick"/><Button Content="查看 Donationware 许可" Click="OpenCableLicenseClick"/></WrapPanel>
+        <TextBlock x:Name="CablePackageStatus" Margin="0,6,0,0" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Text="本次所选声音需要的组件准备情况会显示在这里。"/>
+        <Expander Header="查看声音组件详情、许可与重启说明" Margin="0,8,0,0"><StackPanel Margin="4,6,4,0">
+          <TextBlock TextWrapping="Wrap" Text="StudySub 声音组件用于捕捉单个程序进程或麦克风，并把声音交给 Windows 实时字幕识别。默认系统整体声音不需要安装 VB-CABLE。浏览器标签页、单个程序和麦克风音源需要相应转接组件。"/>
+          <TextBlock x:Name="HelperDetails" Margin="0,6,0,0" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
+          <TextBlock x:Name="CableDetails" Margin="0,6,0,0" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
+          <TextBlock Margin="0,6,0,0" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Text="VB-CABLE 由 VB-Audio 发布，采用 Donationware（捐赠软件）许可。下载后需你明确同意并接受 Windows 权限提示；官方要求安装或卸载后由你自行重启。StudySub 不会自动切换默认设备或重启。"/>
+        </StackPanel></Expander>
+      </StackPanel></GroupBox>
+      <GroupBox Header="用户数据位置"><StackPanel Margin="12">
+        <TextBlock x:Name="DataPathStatus" Text="当前用户数据文件夹" TextWrapping="Wrap"/>
+        <TextBox x:Name="DataPathBox" Margin="0,6,0,6" IsReadOnly="True"/>
+        <WrapPanel><Button Content="选择用户数据文件夹" Click="ChooseDataPathClick"/><Button Content="保存位置" Click="SaveDataPathClick"/></WrapPanel>
+        <TextBlock x:Name="DataPathNote" Margin="0,6,0,0" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Text="可把翻译历史和设置保存在自选位置。更改后需重启 StudySub 生效；不会自动搬移旧数据。"/>
+      </StackPanel></GroupBox>
+      <GroupBox Header="浏览器扩展（可选）" Margin="0,10,0,0"><StackPanel Margin="12">
+        <TextBlock x:Name="ExtensionStatus" TextWrapping="Wrap"/>
+        <TextBlock Margin="0,6,0,0" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Text="1. 点击准备本机连接；2. 在 Edge 或 Chrome 开启开发人员模式并加载下方文件夹；3. 在普通网页点击 StudySub 图标，回到这里检查连接。请保持加载目录不移动，旧版扩展请停用。"/>
+        <TextBox x:Name="ExtensionFolder" IsReadOnly="True" Margin="0,8,0,4"/>
+        <WrapPanel><Button x:Name="PrepareExtensionButton" Content="准备本机连接" Click="PrepareExtensionClick"/><Button Content="打开 Edge 扩展管理" Click="OpenExtensionManagementClick"/><Button Content="打开 Chrome 扩展管理" Click="OpenChromeExtensionManagementClick"/><Button Content="复制扩展文件夹" Click="CopyExtensionFolderClick"/><Button Content="打开扩展文件夹" Click="OpenExtensionFolderClick"/><Button x:Name="CheckExtensionButton" Content="检查浏览器连接" Click="CheckExtensionConnectionClick"/></WrapPanel>
+        <TextBlock Margin="0,6,0,0" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Text="若 Edge 重启后条目消失：先在 edge://extensions 确认是否仍列出 StudySub，再检查 edge://policy 的扩展策略；请记录加载目录和扩展 ID。修改描述或本机连接名称不能修复扩展被移除。"/>
+        <TextBlock x:Name="ExtensionConnectionStatus" Margin="0,6,0,0" TextWrapping="Wrap" Text="尚未检查浏览器连接。准备连接不会录音；网页授权在开始翻译时单独确认。"/>
+      </StackPanel></GroupBox>
+    </StackPanel></ScrollViewer>
+    <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0"><Button x:Name="CancelDownloadButton" Content="取消下载" Click="CancelDownloadClick" IsEnabled="False"/><Button x:Name="RecheckButton" Content="重新检查" Click="RecheckClick"/><Button Content="关闭" IsCancel="True" Click="CloseClick" Padding="20,6"/></StackPanel>
+  </Grid>
+</Window>

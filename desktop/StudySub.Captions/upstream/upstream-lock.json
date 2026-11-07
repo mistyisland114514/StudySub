@@ -1,0 +1,23 @@
+{
+  "repository": "https://github.com/SakiRinn/LiveCaptions-Translator",
+  "tag": "v1.7.1300.1822",
+  "source_commit": "d6d8394",
+  "files": [
+    {
+      "path": "src/utils/LiveCaptionsHandler.cs",
+      "sha256": "5a5c2e39a8e4e5b4d11c01af867d65fcc4c811eeabaaed96e50e8609bc988a31"
+    },
+    {
+      "path": "src/apis/TranslateAPI.cs",
+      "sha256": "d49d55e279d2affc3f4f16551166accbbe3e250101c3df85abc98f57d099fb45"
+    },
+    {
+      "path": "src/Translator.cs",
+      "sha256": "d9fd1e94ac6901b63ec14de1401d361513de8c4cab9bc5b1346a0d38aedd4363"
+    },
+    {
+      "path": "src/utils/HistoryLogger.cs",
+      "sha256": "b1b2b9daa68c539c0dbff0b2e7ef8aeab523bd62adb2aa519383a9e26f280031"
+    }
+  ]
+}

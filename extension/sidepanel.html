@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>StudySub 课堂字幕</title>
+  <link rel="stylesheet" href="sidepanel.css">
+  <script src="sidepanel.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <div class="brand-mark" aria-hidden="true">S</div>
+      <div>
+        <h1>StudySub</h1>
+        <p class="subtitle">本地英文识别 · 中文翻译</p>
+      </div>
+    </header>
+
+    <section class="layout-card" aria-label="界面显示方式">
+      <div class="layout-heading">显示方式</div>
+      <div class="layout-switch" role="group" aria-label="选择界面显示方式">
+        <button id="layout-sidepanel" type="button" aria-pressed="true">侧边栏</button>
+        <button id="layout-window" type="button" aria-pressed="false">独立小窗</button>
+      </div>
+      <p id="layout-hint" class="layout-hint" role="status">可在识别停止后切换；工具栏会记住你的选择。</p>
+    </section>
+
+    <section class="capture-card" aria-labelledby="capture-title">
+      <div class="status-row">
+        <span class="status-dot" id="status-dot"></span>
+        <div>
+          <h2 id="capture-title">当前标签页</h2>
+          <p id="status" role="status" aria-live="polite">准备连接</p>
+        </div>
+      </div>
+      <div class="actions">
+        <button id="start" type="button">开始识别</button>
+        <button id="stop" type="button" disabled>停止</button>
+      </div>
+      <label class="translation-toggle"><input id="translate" type="checkbox" checked> 本地英译中（免费）</label>
+      <p id="translation-status" class="privacy" role="status">中文在英文句段结束后生成；专业词可能需要校订。</p>
+      <p class="privacy">先在要识别的网页点击工具栏中的 StudySub 图标，再开始识别。浏览器内部页面无法捕获。音频仅在本机处理，不会录制或上传。</p>
+    </section>
+
+    <section class="transcript" aria-labelledby="transcript-title">
+      <div class="transcript-heading">
+        <h2 id="transcript-title">实时文本</h2>
+        <span id="duration">00:00</span>
+      </div>
+      <p id="partial" class="partial" aria-live="polite">识别文本会显示在这里</p>
+      <div id="final" class="final" aria-live="polite"></div>
+    </section>
+
+    <footer>英文原文 / 中文译文 · 本机处理</footer>
+  </main>
+</body>
+</html>

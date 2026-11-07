@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StudySub 双语字幕</title><link rel="stylesheet" href="panel.css">
+<body><div class="shell">
+<aside class="sidebar" aria-label="工作区导航">
+  <div class="brand"><strong>StudySub</strong></div>
+  <nav class="nav"><a href="#source-card">实时字幕</a><a href="#history-card">历史与导出</a><a href="#help-card">使用与隐私</a></nav>
+  <div class="sidebar-status">0.4.6</div>
+</aside>
+<main class="workspace">
+  <header class="app-header"><div><h1>实时翻译</h1><p class="subtitle">选择声音来源并开始翻译。</p></div><div class="header-actions"><button id="dashboard" class="dashboard-button" aria-label="打开桌面主面板" title="打开桌面主面板"><span aria-hidden="true">▦</span></button><button id="pin" class="pin-button" aria-label="置顶控制窗" title="置顶控制窗" aria-pressed="false" hidden>置顶</button><details class="theme-menu"><summary>主题</summary><div class="theme-row"><label for="theme-selector">界面主题</label><select id="theme-selector"><option value="light-gray">Pure Light · 黑白</option><option value="light-blue">Windows Blue · 蓝白</option><option value="pure-dark">Pure Dark · 纯黑</option><option value="neon-lime">Neon Lime · 黑绿</option><option value="violet-signal">Violet Signal · 黑紫</option><option value="system">跟随系统</option></select></div></details></div></header>
+  <section class="session-card">
+    <span class="target-label">当前目标</span><p id="target" class="target" title="请在目标标签页点击扩展图标打开。">请在目标标签页点击扩展图标打开。</p>
+    <p id="status" class="status-line" role="status">尚未开始</p>
+    <p id="session-info" class="hint"></p>
+    <p id="theme-sync-status" class="hint" aria-live="polite"></p>
+    <div class="session-shortcuts"><button id="float" class="secondary-button">打开独立控制窗</button></div>
+  </section>
+
+  <section class="source-card" id="source-card"><div class="section-heading"><h2>声音来源</h2></div>
+    <label for="source-kind">来源类型</label>
+    <div class="source-row"><select id="source-kind"><option value="browser-tab">浏览器标签页</option><option value="system">默认系统整体声音</option><option value="application">指定应用</option><option value="microphone">麦克风</option></select><div class="source-choice"><select id="source-list" aria-label="选择声音设备或应用" hidden></select><button id="refresh-sources" aria-label="刷新声音来源">刷新</button></div></div>
+    <div id="tab-target-controls">
+      <label for="tab-list">要翻译的网页</label><div class="tab-row"><select id="tab-list"></select>
+      <button id="refresh-tabs" aria-label="刷新网页列表">刷新</button></div>
+    </div>
+  </section>
+
+  <section class="controls-card" id="controls-card"><div class="section-heading"><h2>本次翻译</h2></div>
+    <details class="optional-title"><summary>记录名称（可选）</summary><label for="session-title">历史记录名称</label><input id="session-title" type="text" maxlength="120" placeholder="例如：第 2 讲"></details>
+    <div class="buttons primary-actions"><button id="start">开始翻译</button><button id="pause" disabled>暂停</button><button id="stop" disabled>停止并保存</button></div>
+    <div class="buttons secondary-actions"><button id="setup">检查/设置所选音源依赖</button><button id="diagnose">检查本地连接</button></div>
+    <p id="diagnostic-result" class="diagnostic-result" role="status" aria-live="polite" hidden></p>
+    <p id="audio-state" class="hint">尚未开始接收声音。</p>
+  </section>
+
+  <section class="captions-card" id="live-card"><div class="section-heading"><h2>实时字幕</h2></div>
+    <h3>识别原文</h3><p id="source"></p>
+    <h3>中文翻译</h3><p id="chinese"></p>
+  </section>
+
+  <section class="history-card" id="history-card"><div class="section-heading"><h2>历史与导出</h2></div>
+    <div class="buttons history-actions"><button id="settings" disabled>翻译设置（本机窗口）</button><button id="show" title="在桌面主面板管理并导出全部翻译历史">历史记录与导出</button></div>
+    <div class="buttons export-actions" hidden><select id="format"><option value="docx">Word</option><option value="md">Markdown</option><option value="txt">TXT</option><option value="csv">CSV</option><option value="json">JSON</option></select><button id="export" disabled>导出本次翻译</button></div>
+    <details hidden><summary id="count">本次翻译记录</summary><div id="history"></div></details>
+  </section>
+
+  <details class="help-card" id="help-card"><summary>使用与隐私</summary>
+    <p class="hint">首次使用：在桌面“音源与组件”准备本机连接，在 Edge 或 Chrome 扩展管理中加载安装目录的 extension 文件夹，打开网页后点击 StudySub 图标并开始。移动安装目录后请重新准备连接；移动扩展目录后请重新加载扩展。高级诊断 ID：<code id="extension-id"></code>。</p>
+    <p class="hint">应用、麦克风和标签页音源需要本地组件与 VB-CABLE；系统整体声音不需要 VB-CABLE。所有来源都需要 Windows 实时字幕和已准备的语言。</p>
+    <p class="hint">只有选择浏览器标签页时才会请求该标签页的音频授权；其他来源由本机字幕组件处理，不调用网页采集接口。标签页关闭或重新加载会结束对应会话；控制窗关闭后翻译可继续，重新打开可接回。</p>
+    <p class="hint">音频仅在本机处理；字幕文字发送到所选翻译服务并保存在本机历史。不会保存录音。</p>
+  </details>
+  </main></div><script src="panel.js"></script>
+</body></html>

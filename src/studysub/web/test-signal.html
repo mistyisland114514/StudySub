@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>StudySub local audio test signal</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/test-signal.js" defer></script>
+</head>
+<body>
+  <main>
+    <h1>Local test signal</h1>
+    <p>This page generates a 440 Hz tone only after you press Play. It does not load or save audio files.</p>
+    <div class="actions">
+      <button id="play" type="button">Play test tone</button>
+      <button id="pause" type="button" disabled>Stop tone</button>
+    </div>
+    <canvas id="visual" width="480" height="120" aria-label="Test signal indicator"></canvas>
+    <p id="status" role="status" aria-live="polite">Stopped</p>
+  </main>
+</body>
+</html>

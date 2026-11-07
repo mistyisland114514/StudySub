@@ -1,0 +1,40 @@
+<Window x:Class="StudySub.Captions.UninstallAssistantWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="StudySub 卸载选项" Width="680" Height="560" MinWidth="620" MinHeight="500" WindowStartupLocation="CenterScreen" FontFamily="Microsoft YaHei UI" FontSize="14">
+  <Window.Resources>
+    <SolidColorBrush x:Key="AppBackgroundBrush" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="SurfaceBrush" Color="#F8FAFF"/>
+    <SolidColorBrush x:Key="RaisedSurfaceBrush" Color="#F2F6FC"/>
+    <SolidColorBrush x:Key="TextPrimaryBrush" Color="#17212F"/>
+    <SolidColorBrush x:Key="TextSecondaryBrush" Color="#536478"/>
+    <SolidColorBrush x:Key="BorderBrush" Color="#D9E3EF"/>
+    <SolidColorBrush x:Key="AccentBrush" Color="#0067C0"/>
+    <SolidColorBrush x:Key="AccentForegroundBrush" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="InputBackgroundBrush" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="SelectionBrush" Color="#E2F0FF"/>
+    <SolidColorBrush x:Key="StatusBackgroundBrush" Color="#F8FAFF"/>
+  </Window.Resources>
+  <Grid Margin="22"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <StackPanel>
+      <TextBlock Text="卸载 StudySub" FontSize="24" FontWeight="SemiBold"/>
+      <TextBlock Margin="0,8,0,16" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Text="此处只处理 StudySub 自有配置和可识别的翻译记录。默认保留翻译历史；已导出的文档、未知文件和外部目录不会被递归删除。"/>
+    </StackPanel>
+    <StackPanel Grid.Row="1">
+      <GroupBox Header="活动状态检查" Margin="0,0,0,12"><StackPanel Margin="12">
+        <TextBlock x:Name="ActivityStatus" TextWrapping="Wrap"/>
+        <TextBlock x:Name="HistoryStatus" Margin="0,8,0,0" TextWrapping="Wrap"/>
+      </StackPanel></GroupBox>
+      <GroupBox Header="可选操作"><StackPanel Margin="12">
+        <CheckBox x:Name="ClearHistoryCheck" Content="清空可识别的翻译历史和本程序设置" IsChecked="False" IsEnabled="False"/>
+        <TextBlock Margin="24,4,0,10" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Text="会删除精确符合 StudySub 命名规则的历史文件，以及本程序自己的翻译设置、主题设置、首次引导标记和缓存。不会读取字幕正文；未知文件、符号链接和其他软件数据会保留。若数据目录因此变空，会连同目录一起删除。"/>
+        <CheckBox x:Name="RemoveCableCheck" Content="打开官方 VB-CABLE 安装器，由我确认是否选择 Remove" IsChecked="False" IsEnabled="False"/>
+        <TextBlock x:Name="CableStatus" Margin="24,4,0,0" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
+        <TextBlock Margin="24,6,0,0" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Text="若选择此项，StudySub 会先重新核验设备与官方程序，再显示启动官方安装器。你自行选择 Remove 并处理管理员提示。驱动可能被其他软件共用；安装器关闭后，StudySub 不会把退出码当作卸载成功。"/>
+        <TextBlock Margin="24,6,0,0" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Text="VB-Audio 官方要求安装或卸载后由用户自行重启；StudySub 不会静默卸载、自动重启或手动删除驱动登记。"/>
+      </StackPanel></GroupBox>
+      <TextBlock x:Name="ErrorStatus" Margin="0,12,0,0" Foreground="{DynamicResource AccentBrush}" TextWrapping="Wrap"/>
+    </StackPanel>
+    <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+      <Button Content="取消卸载" IsCancel="True" Padding="20,6"/>
+      <Button x:Name="ContinueButton" Content="继续卸载 StudySub" Click="ContinueClick" Padding="20,6" IsEnabled="False"/>
+    </StackPanel>
+  </Grid>
+</Window>
