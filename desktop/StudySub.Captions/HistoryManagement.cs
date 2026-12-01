@@ -24,10 +24,23 @@ public partial class MainWindow
             ? $"共 {_sessions.Count} 次翻译 · 当前开始：{session.StartedAt.ToLocalTime():yyyy-MM-dd HH:mm:ss} · 结束：{(session.EndedAt is { } end ? end.ToLocalTime().ToString("HH:mm:ss") : "尚无结束时间")}\n{session.SourceLabel} · {session.Records.Count} 条 · 编号 {session.Id[..Math.Min(8, session.Id.Length)]}"
             : $"共 {_sessions.Count} 次翻译。可按名称或日期筛选，再选择一次翻译进行编辑、删除或导出。";
     }
+    private bool? _historyHeaderCollapsed;
     private void UpdateCourseControlsVisibility()
     {
-        if (CourseControls is not null && MainTabs is not null)
-            CourseControls.Visibility = _historyOnly || ReferenceEquals(MainTabs.SelectedItem, HistoryTab) && !_running && !_starting ? Visibility.Collapsed : Visibility.Visible;
+        if (CourseControls is null || WorkspaceHeading is null || MainTabs is null) return;
+        var history = ReferenceEquals(MainTabs.SelectedItem, HistoryTab);
+        WorkspaceHeading.Visibility = history && _historyHeaderCollapsed == true ? Visibility.Collapsed : Visibility.Visible;
+        CourseControls.Visibility = _historyOnly || history && (_historyHeaderCollapsed == true || _historyHeaderCollapsed is null && !_running && !_starting) ? Visibility.Collapsed : Visibility.Visible;
+        if (HistoryHeaderToggle is not null)
+        {
+            HistoryHeaderToggle.Content = _historyHeaderCollapsed == true ? "显示上方区域" : "收起上方区域";
+            HistoryHeaderToggle.ToolTip = _historyHeaderCollapsed == true ? "显示实时翻译标题和声音来源" : "收起实时翻译标题与声音来源，扩大历史记录显示空间";
+        }
+    }
+    private void ToggleHistoryHeaderClick(object sender, RoutedEventArgs e)
+    {
+        _historyHeaderCollapsed = _historyHeaderCollapsed != true;
+        UpdateCourseControlsVisibility();
     }
     private void MainTabChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
     {

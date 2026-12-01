@@ -387,7 +387,8 @@ class DiagnosticProtocolTests(unittest.TestCase):
                 self.calls = getattr(self, "calls", 0) + 1
 
         output = FakePlayer()
-        audio_helper.play_pipe_frame(output, object(), trace, 32)
+        with patch.object(audio_helper, "play_pipe_samples_exact"):
+            audio_helper.play_pipe_frame(output, object(), trace, 32)
         trace.record_control_bytes(4)
         trace.record_peek_failure("audio", 109)
         trace.record_process_waits(["parent"], [258])
@@ -436,7 +437,8 @@ class DiagnosticProtocolTests(unittest.TestCase):
             def play(self, _samples):
                 raise OSError("device fixture error")
 
-        with self.assertRaises(OSError): audio_helper.play_pipe_frame(FailingPlayer(), object(), trace, 48)
+        with patch.object(audio_helper, "play_pipe_samples_exact", side_effect=OSError("device fixture error")):
+            with self.assertRaises(OSError): audio_helper.play_pipe_frame(FailingPlayer(), object(), trace, 48)
         self.assertEqual(trace.data["framesReceived"], 1)
         self.assertEqual(trace.data["playCallsReturned"], 0)
 

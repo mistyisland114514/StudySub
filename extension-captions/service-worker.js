@@ -244,7 +244,7 @@ async function handleControlRequest(request){
   }
   if(request.operation==="set_paused"||request.operation==="stop_save"){
    if(!request.sessionId||request.sessionId!==remoteState.sessionId)throw new Error("stale-session-id");
-   const result=await ownerRequest(request.operation,{sessionId:request.sessionId,paused:request.data?.paused});
+   const result=await ownerRequest(request.operation,{sessionId:request.sessionId,paused:request.data?.paused,reasonCode:request.data?.reasonCode});
    if(!result?.ok)throw new Error(result?.error||"panel-disconnected");
    remoteState.state=result.state|| (request.operation==="stop_save"?"saved":result.paused?"paused":"running");
    remoteState.paused=!!result.paused;remoteState.sessionId=result.sessionId||remoteState.sessionId;

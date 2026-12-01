@@ -241,6 +241,7 @@ public sealed class SessionCoordinatorServer : IAsyncDisposable
     }
 
     public string Generation => _generation;
+    public event Action<bool>? DiscoveryHealthChanged;
 
     public async Task StartAsync(CancellationToken cancellationToken = default)
     {
@@ -264,9 +265,21 @@ public sealed class SessionCoordinatorServer : IAsyncDisposable
     private async Task RenewDescriptorAsync(CancellationToken token)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
+        var unhealthy = false;
         while (true)
         {
-            await PublishDescriptorAsync(token).ConfigureAwait(false);
+            try
+            {
+                await PublishDescriptorAsync(token).ConfigureAwait(false);
+                if (unhealthy) { unhealthy = false; DiscoveryHealthChanged?.Invoke(true); }
+            }
+            catch (Exception error) when (_descriptorReady.Task.IsCompletedSuccessfully && (error is IOException or UnauthorizedAccessException))
+            {
+                // A transient sharing or filesystem error must not permanently
+                // stop renewal after the coordinator has successfully started.
+                System.Diagnostics.Debug.WriteLine("Session coordinator renewal failed: " + error.GetType().Name);
+                if (!unhealthy) { unhealthy = true; DiscoveryHealthChanged?.Invoke(false); }
+            }
             await timer.WaitForNextTickAsync(token).ConfigureAwait(false);
         }
     }
@@ -357,8 +370,8 @@ public sealed class SessionCoordinatorServer : IAsyncDisposable
     {
         _stop.Cancel();
         _lifetime?.Cancel();
-        if (_acceptTask is not null) try { await _acceptTask.ConfigureAwait(false); } catch (OperationCanceledException) { }
-        if (_renewTask is not null) try { await _renewTask.ConfigureAwait(false); } catch (OperationCanceledException) { }
+        if (_acceptTask is not null) try { await _acceptTask.ConfigureAwait(false); } catch (Exception error) { System.Diagnostics.Debug.WriteLine("Coordinator listener closed: " + error.GetType().Name); }
+        if (_renewTask is not null) try { await _renewTask.ConfigureAwait(false); } catch (Exception error) { System.Diagnostics.Debug.WriteLine("Coordinator renewal closed: " + error.GetType().Name); }
         if (_clients.Count > 0)
             try { await Task.WhenAll(_clients.Values).ConfigureAwait(false); } catch (Exception) { }
         try
@@ -394,7 +407,13 @@ public sealed class SessionCoordinatorClient(string descriptorPath, string expec
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(timeout ?? TimeSpan.FromSeconds(12));
-        var descriptorBytes = await File.ReadAllBytesAsync(_descriptorPath, deadline.Token).ConfigureAwait(false);
+        // Allow the running server to atomically replace its discovery file
+        // while this client reads the previous complete version.
+        await using var descriptorFile = new FileStream(_descriptorPath, FileMode.Open, FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete, 4096, FileOptions.Asynchronous);
+        if (descriptorFile.Length is <= 0 or > 16 * 1024) throw new InvalidDataException("Session coordinator descriptor is invalid.");
+        var descriptorBytes = new byte[(int)descriptorFile.Length];
+        await descriptorFile.ReadExactlyAsync(descriptorBytes, deadline.Token).ConfigureAwait(false);
         if (descriptorBytes.Length is <= 0 or > 16 * 1024) throw new InvalidDataException("Session coordinator descriptor is invalid.");
         var descriptor = JsonSerializer.Deserialize<SessionCoordinatorDiscovery>(descriptorBytes, JsonOptions)
             ?? throw new InvalidDataException("Session coordinator descriptor is empty.");
@@ -498,7 +517,7 @@ public sealed class SessionCoordinatorLedger
         }
     }
 
-    public bool TryMarkSaved(string generation, string sessionId, out SessionCoordinatorSnapshot snapshot)
+    public bool TryMarkSaved(string generation, string sessionId, out SessionCoordinatorSnapshot snapshot, string? terminalReason = null)
     {
         lock (_gate)
         {
@@ -507,7 +526,7 @@ public sealed class SessionCoordinatorLedger
             if (_snapshot.State == SessionCoordinatorStates.Saved) return true;
             if (_snapshot.State != SessionCoordinatorStates.Stopping) return false;
             Set(sessionId, SessionCoordinatorStates.Saved, _snapshot.SourceKind, _snapshot.SourceLabel,
-                false, _snapshot.SourceText, _snapshot.TranslationText, "已保存。", null);
+                false, _snapshot.SourceText, _snapshot.TranslationText, "已保存。", terminalReason is null ? null : Limit(terminalReason, 512));
             snapshot = _snapshot;
             return true;
         }

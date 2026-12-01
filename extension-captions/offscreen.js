@@ -6,6 +6,9 @@
 let session = null;
 let stopInFlight = null;
 const waiters = new Map();
+// Each 16,384-frame block is about 341 ms at 48 kHz. Allow brief native
+// messaging/pipe stalls to recover before treating the channel as unhealthy.
+const MAX_PENDING_AUDIO_BLOCKS = 24;
 
 function send(port, message) {
   if (!port) throw new Error("本机连接尚未建立");
@@ -84,7 +87,7 @@ function receiveNative(message, active = session) {
     active.snapshot = message.data;
     if (typeof message.data?.session_id === "string") active.sessionId = message.data.session_id;
     publish("snapshot", { snapshot: message.data, sessionId: active.sessionId });
-    if (message.data?.running === false && active.running) void stopTab("本机组件已停止");
+    if (message.data?.running === false && active.running) void stopTab(message.data?.terminalReason?.safeDescription || "本机组件已停止");
     return;
   }
   if (message.type === "error") {
@@ -156,7 +159,8 @@ function registerOwnerLease(lease) {
       else if (message.operation === "set_paused") { const value = await pauseTab(!!message.paused, message.sessionId || null); result = { ok: true, state: value.paused ? "paused" : "running", ...value }; }
       else if (message.operation === "stop_save") {
         if (activeSession?.sessionId !== message.sessionId) throw new Error("会话已变化，未执行桌面停止请求。");
-        const value = await stopTab("桌面已请求停止并保存", activeSession);
+        const reason = message.reasonCode === "idle-timeout" ? "长时间没有新字幕，翻译已自动停止。" : "桌面已请求停止并保存";
+        const value = await stopTab(reason, activeSession);
         result = { ok: true, state: "saved", paused: false, sessionId: message.sessionId, snapshot: value.snapshot || null };
       }
       else result = { ok: false, error: "当前后台会话不支持此桌面操作" };
@@ -259,7 +263,7 @@ async function startTab(message) {
     const mute = context.createGain(); mute.gain.value = 0; active.mute = mute;
     worklet.port.onmessage = event => {
       if (session !== active || active.phase !== "running" || active.paused || event.data?.type !== "audio") return;
-      if (active.pending.size >= 8) { void stopTab("本机音频通道未及时确认", active); return; }
+      if (active.pending.size >= MAX_PENDING_AUDIO_BLOCKS) { void stopTab("本机音频通道持续积压，已安全停止并保存", active); return; }
       active.audioBlocks = (active.audioBlocks || 0) + 1;
       const samples = new Int16Array(event.data.buffer); let peak = 0;
       for (let i = 0; i < samples.length; i += 32) peak = Math.max(peak, Math.abs(samples[i]));
@@ -297,11 +301,13 @@ async function stopTab(reason = "本次翻译已结束", target = session, expec
   stopInFlight = (async () => {
     await releaseAudio(active);
     try {
-      const result = await nativeCommand("stop_save", { session_id: active.sessionId });
+      const reason_code = reason === "长时间没有新字幕，翻译已自动停止。" ? "idle-timeout" : reason === "目标标签页音轨已结束" ? "track-ended" : reason.startsWith("本机音频通道") ? "audio-backlog" :
+        reason === "本次翻译已结束" || reason === "桌面已请求停止并保存" || reason === "本机组件已停止" ? "user-stop" : "audio-error";
+      const result = await nativeCommand("stop_save", { session_id: active.sessionId, reason_code });
       active.phase = "saved"; active.saved = true;
       active.nativePort.disconnect();
       const snapshot = result.snapshot || active.snapshot;
-      publish("saved", { reason, snapshot, sessionId: active.sessionId });
+      publish("saved", { reason: snapshot?.terminalReason?.safeDescription || reason, snapshot, sessionId: active.sessionId });
       publishOwnerState("saved");
       active.snapshot = snapshot;
       scheduleSavedCleanup(active);

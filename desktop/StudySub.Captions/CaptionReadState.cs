@@ -1,3 +1,5 @@
+using System.IO;
+
 namespace StudySub.Captions;
 
 internal enum CaptionReadDisposition
@@ -56,6 +58,16 @@ internal sealed record CaptionTerminalReason(
 {
     internal static CaptionTerminalReason Create(string source, string phase, string safeDescription, Exception? error = null) =>
         new(source, phase, error?.GetType().FullName, error?.HResult, safeDescription, DateTimeOffset.UtcNow);
+
+    internal static CaptionTerminalReason FromBrowserStopCode(string? code) => code switch
+    {
+        null or "user-stop" => Create("user-stop", "browser-stop", "本次翻译已由连接面板停止。"),
+        "track-ended" => Create("browser-stop", "track-ended", "目标网页音轨已结束，翻译已停止。"),
+        "audio-backlog" => Create("browser-stop", "audio-backlog", "本机音频通道持续积压，翻译已停止。"),
+        "audio-error" => Create("browser-stop", "audio-error", "浏览器音频通道发生错误，翻译已停止。"),
+        "idle-timeout" => Create("idle-timeout", "no-new-caption", "长时间没有新字幕，翻译已自动停止。"),
+        _ => throw new InvalidDataException("不支持的浏览器停止原因。")
+    };
 
     internal CaptionTerminalReasonWire ToWire() => new(
         Source, Phase, ExceptionType, HResult, SafeDescription, TimestampUtc);

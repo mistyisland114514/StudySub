@@ -8,6 +8,9 @@ void Check(bool ok, string label) { if (!ok) throw new Exception(label); count++
 void Reject(Action action, string label) { try { action(); } catch { count++; return; } throw new Exception(label); }
 var setting = new TranslationSettings("compatible", "https://api.example.test/v1/chat/completions", "example-model");
 Check(new TranslationSettings().Provider == "google", "free default");
+Check(JsonSerializer.Deserialize<TranslationSettings>("{\"Provider\":\"google\",\"Endpoint\":\"\",\"Model\":\"\"}")!.IdleStopMinutes == 8, "older settings default idle time to eight minutes");
+Check((new TranslationSettings(IdleStopMinutes: 0)).Validate() is not null, "zero disables idle stop");
+Reject(() => new TranslationSettings(IdleStopMinutes: -1).Validate(), "invalid idle stop rejected");
 foreach (var url in new[] { "http://example.test/v1/chat/completions", "https://user:password@example.test/v1/chat/completions", "https://example.test/v1/chat/completions?key=secret", "file:///tmp/chat", "https://example.test/", "https://example.test/v1/chat/completions#key" })
     Reject(() => (setting with { Endpoint = url }).Validate(), "unsafe endpoint");
 Check((setting with { Endpoint = "http://127.0.0.1:2345/v1/chat/completions" }).Validate().IsLoopback, "local provider");

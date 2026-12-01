@@ -324,6 +324,21 @@ test('local TTL cannot expire a busy claim while remoteState has not learned its
  response=f.nativeWrites.findLast(message=>message?.type==='control_response')?.response;
  assert.equal(response.ok,true);assert.equal(response.state,'starting');assert.equal(f.control.pending.has(requestId),true);
 });
+test('desktop idle stop reaches only the matching browser session with its reason',async()=>{
+ const f=floatingWorker();await new Promise(resolve=>setImmediate(resolve));
+ const received=[];
+ const owner={name:'capture-owner',sender:{id:'test-extension',url:'chrome-extension://test-extension/offscreen.html'},onMessage:event(),onDisconnect:event(),postMessage(message){
+  received.push(message);
+  if(message.type==='desktop-control')queueMicrotask(()=>owner.onMessage.fire({type:'desktop-control-result',requestId:message.requestId,result:{ok:true,state:message.operation==='stop_save'?'saved':'running',sessionId:'session-1',desktopRequestId:null,paused:false}}));
+ },disconnect(){}};
+ f.connected.fire(owner);f.control.state.state='running';f.control.state.sessionId='session-1';f.control.state.desktopRequestId=null;
+ await f.control.handle({requestId:'check',generation:'synthetic',operation:'get_state',sessionId:'session-1',data:{pendingRequestId:null}});
+ assert.equal(f.nativeWrites.findLast(x=>x.type==='control_response').response.ok,true);
+ await f.control.handle({requestId:'stop',generation:'synthetic',operation:'stop_save',sessionId:'session-1',data:{reasonCode:'idle-timeout'}});
+ const request=received.find(x=>x.type==='desktop-control'&&x.operation==='stop_save');
+ assert.equal(request.reasonCode,'idle-timeout');assert.equal(request.sessionId,'session-1');
+ assert.equal(f.nativeWrites.findLast(x=>x.type==='control_response').response.state,'saved');
+});
 test('unclaimed TTL expiry remains queryable and a late cancel cannot change a newer session',async()=>{
  const f=floatingWorker();await new Promise(resolve=>setImmediate(resolve));
  const expiredId='expired-request',bindingId='c'.repeat(32);

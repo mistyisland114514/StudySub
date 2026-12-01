@@ -2,6 +2,8 @@
 
 StudySub 是面向 Windows 的实时双语字幕工具。桌面程序与浏览器扩展配合 Windows 实时字幕，对识别到的文字进行翻译和显示。
 
+当前桌面版本为 0.4.9，浏览器扩展与本机连接组件为 0.4.6。此版本改进了长会话稳定性、字幕历史保存和双悬浮窗操作。
+
 ## 下载与安装
 
 在 [Releases](https://github.com/mistyisland114514/StudySub/releases) 下载最新 Windows x64 安装程序。运行安装程序后，根据首次设置说明准备 Windows 实时字幕及浏览器连接，并在 Edge 或 Chrome 扩展管理页加载安装目录中的 `extension` 文件夹。部分音源需要 VB-CABLE。

@@ -7,10 +7,11 @@ using System.Text.Json;
 
 namespace StudySub.Captions;
 
-public sealed record TranslationSettings(string Provider = "google", string Endpoint = "", string Model = "")
+public sealed record TranslationSettings(string Provider = "google", string Endpoint = "", string Model = "", int IdleStopMinutes = 8)
 {
     public Uri Validate()
     {
+        if (IdleStopMinutes is < 0 or > 1440) throw new InvalidOperationException("无新字幕自动停止时间请输入 0 至 1440 分钟；0 表示关闭。 ");
         if (Provider is not ("google" or "compatible")) throw new InvalidOperationException("未知翻译服务，请重新设置。");
         if (Provider == "google") return new Uri("https://clients5.google.com");
         if (!Uri.TryCreate(Endpoint, UriKind.Absolute, out var uri) ||

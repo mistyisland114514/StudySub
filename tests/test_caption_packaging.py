@@ -126,15 +126,21 @@ class CaptionPackageGuardTests(unittest.TestCase):
     def test_helper_source_must_use_exact_pinned_source_manifest_pair(self) -> None:
         helper_037 = self.root / "dist" / "StudySub-ExtensionCompanion-0.3.7-preview-r1-win-x64" / "audio-helper"
         helper_038 = self.root / "build" / "audio-routing" / "helper-render-init-release" / "audio-helper"
+        helper_049 = self.root / "build" / "audio-helper-049" / "audio-helper"
         manifest_037 = self.root / "packaging" / "audio-helper-037-source.json"
         manifest_038 = self.root / "packaging" / "audio-helper-038-source.json"
-        for path in (helper_037, helper_038):
+        manifest_049 = self.root / "packaging" / "audio-helper-049-source.json"
+        for path in (helper_037, helper_038, helper_049):
             path.mkdir(parents=True)
         manifest_037.parent.mkdir(parents=True)
         manifest_037.write_text("{}", encoding="utf-8")
         manifest_038.write_text("{}", encoding="utf-8")
+        manifest_049.write_text("{}", encoding="utf-8")
         self.assertEqual(guard.validate_helper_source_pair(self.root, helper_037, manifest_037), "037")
         self.assertEqual(guard.validate_helper_source_pair(self.root, helper_038, manifest_038), "038")
+        self.assertEqual(guard.validate_helper_source_pair(self.root, helper_049, manifest_049), "049")
+        with self.assertRaisesRegex(ValueError, "pinned release pairs"):
+            guard.validate_helper_source_pair(self.root, helper_049, manifest_038)
         with self.assertRaisesRegex(ValueError, "pinned release pairs"):
             guard.validate_helper_source_pair(self.root, helper_038, manifest_037)
         arbitrary = self.root / "other-helper"

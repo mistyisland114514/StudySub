@@ -1,5 +1,6 @@
 "use strict";
 const $=id=>document.getElementById(id);
+$("source").addEventListener("scroll",()=>$("source").classList?.toggle("has-earlier-text",$("source").scrollTop>0));
 const query=new URLSearchParams(location.search);
 const raw=query.get("tabId");
 let tabId=raw===null?null:Number(raw);
@@ -100,7 +101,9 @@ function receive(message){
   if(typeof data.session_id==="string")nativeSessionId=data.session_id;
   if(data.terminalReason&&data.terminalReason.source!=="user-stop"&&typeof data.terminalReason.safeDescription==="string")nativeTerminalReason=data.terminalReason.safeDescription;
   $("session-info").textContent=data.sessionLabel?"本次记录："+data.sessionLabel:"";
-  $("source").textContent=data.source||"";$("chinese").textContent=data.chinese||"";
+  const sourceText=data.source||"";const sourceElement=$("source");
+  if(sourceElement.textContent!==sourceText){sourceElement.textContent=sourceText;sourceElement.scrollTop=sourceElement.scrollHeight;sourceElement.classList?.toggle("has-earlier-text",sourceElement.scrollTop>0);}
+  $("chinese").textContent=data.chinese||"";
   $("count").textContent=`本次共 ${data.total||0} 条 · 显示最近20条`;
   const rows=(data.records||[]).map(row=>{const p=document.createElement("p");p.textContent=row.source+"\n"+row.chinese;return p;});
   if(!rows.length){const empty=document.createElement("p");empty.textContent=saveConfirmed?"本次没有识别到可显示的记录。":"本次尚无整理出的记录，识别到内容后会更新。";rows.push(empty);}

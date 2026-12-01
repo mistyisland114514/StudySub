@@ -7,6 +7,11 @@
    <TextBlock Text="识别语言应与音频一致，例如英语或日语。请在 Windows 字幕的齿轮菜单里选择；译文目标语言为简体中文。更换识别语言前先停止翻译。" TextWrapping="Wrap" Margin="0,7,0,8" Foreground="{DynamicResource TextSecondaryBrush}"/>
    <Button Content="打开 Windows 字幕，选择识别语言" Click="OpenRecognitionLanguageClick" HorizontalAlignment="Left"/>
   </StackPanel></Border>
+  <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,0,0,10"><StackPanel>
+   <TextBlock Text="无新字幕自动停止" FontSize="17" FontWeight="SemiBold"/>
+   <TextBlock Text="连续多久没有新识别文字后自动停止并保存。暂停期间不计时，继续后重新计时。输入 0 可关闭，范围 0–1440 分钟。" TextWrapping="Wrap" Margin="0,7,0,8" Foreground="{DynamicResource TextSecondaryBrush}"/>
+   <WrapPanel><TextBlock Text="等待分钟数" VerticalAlignment="Center" Margin="0,0,8,0"/><TextBox x:Name="IdleMinutesBox" Width="90"/></WrapPanel>
+  </StackPanel></Border>
   <Expander Header="浏览器扩展连接（高级设置）" Margin="0,0,0,10"><Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="12"><StackPanel>
    <TextBlock Text="通常无需输入扩展 ID。请到“音源与组件”点击准备本机连接，并按提示加载扩展文件夹。以下仅供自定义或旧版扩展使用。" TextWrapping="Wrap" Margin="0,0,0,8" Foreground="{DynamicResource TextSecondaryBrush}"/>
    <TextBlock Text="StudySub 扩展 ID"/><TextBox x:Name="ExtensionIdBox" Margin="0,5,0,8"/>

@@ -3,6 +3,81 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
 
+if (args.Length == 1 && args[0] == "--journal")
+{
+    var dir = Path.Combine(Path.GetTempPath(), "StudySub-journal-probe-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(dir);
+    try
+    {
+        var idle = new CaptionIdleTimer();
+        idle.Start(TimeSpan.Zero);
+        if (idle.IsExpired(TimeSpan.FromMinutes(8), 0, false) || idle.IsExpired(TimeSpan.FromMinutes(8), 8, true) ||
+            idle.IsExpired(TimeSpan.FromMinutes(7), 8, false) || !idle.IsExpired(TimeSpan.FromMinutes(8), 8, false))
+            throw new InvalidOperationException("Caption idle stop must honor disabled, paused and configured boundaries.");
+        idle.ObserveNewText(TimeSpan.FromMinutes(7));
+        if (idle.IsExpired(TimeSpan.FromMinutes(8), 8, false)) throw new InvalidOperationException("New captions did not reset idle time.");
+        idle.Resume(TimeSpan.FromMinutes(100));
+        if (idle.IsExpired(TimeSpan.FromMinutes(107), 8, false) || !idle.IsExpired(TimeSpan.FromMinutes(108), 8, false))
+            throw new InvalidOperationException("Resuming did not restart idle time.");
+        var probeStore = new SessionStore(dir);
+        var probeSession = new CaptionSession { Title = "Synthetic" };
+        probeStore.BeginLive(probeSession);
+        probeSession.Reconcile("First sentence. Second sentence.");
+        probeSession.Records[0].TranslationOriginal = "第一句。";
+        probeSession.Records[0].TranslationSource = probeSession.Records[0].SourceText;
+        probeStore.Save(probeSession);
+        probeSession.Reconcile("First sentence. Revised ending.");
+        probeStore.Save(probeSession);
+        var reader = new SessionStore(dir);
+        var recovered = reader.Load().Single();
+        if (recovered.FullSource != probeSession.FullSource || recovered.Records.Count != 2 || recovered.Records[0].TranslationText != "第一句。" || recovered.Records[1].SourceText != "Revised ending.")
+            throw new InvalidOperationException("Live journal did not recover revised text and translation.");
+        var blocked = false;
+        try { reader.Save(recovered); } catch (IOException) { blocked = true; }
+        if (!blocked) throw new InvalidOperationException("Another history window could overwrite an active session.");
+        var copy = Path.Combine(dir, "recovery"); Directory.CreateDirectory(copy);
+        var basePath = probeStore.FilePath(probeSession);
+        File.Copy(basePath, Path.Combine(copy, Path.GetFileName(basePath)));
+        var journalCopy = Path.Combine(copy, Path.GetFileName(basePath) + ".journal");
+        File.Copy(basePath + ".journal", journalCopy);
+        File.AppendAllText(journalCopy, "{partial");
+        var interrupted = new SessionStore(copy).Load().Single();
+        if (interrupted.FullSource != probeSession.FullSource || interrupted.Records.Count != 2)
+            throw new InvalidOperationException("Incomplete trailing transaction damaged committed history.");
+        probeSession.EndedAt = DateTimeOffset.Now;
+        probeStore.CompleteLive(probeSession);
+        if (File.Exists(basePath + ".journal") || new SessionStore(dir).Load().Single().FullSource != probeSession.FullSource)
+            throw new InvalidOperationException("Final compaction did not preserve complete history.");
+        blocked = false;
+        try { reader.Save(recovered); } catch (IOException) { blocked = true; }
+        if (!blocked) throw new InvalidOperationException("A stale history window could overwrite the completed session.");
+        var editorOne = new SessionStore(dir).Load().Single();
+        var editorTwo = new SessionStore(dir).Load().Single();
+        editorOne.Title = "Edited by one"; reader.Save(editorOne);
+        editorTwo.Title = "Edited by two"; blocked = false;
+        try { reader.Save(editorTwo); } catch (IOException) { blocked = true; }
+        if (!blocked || new SessionStore(dir).Load().Single().Title != "Edited by one")
+            throw new InvalidOperationException("Concurrent history edits silently overwrote each other.");
+        reader.Archive(editorOne);
+        var journalRestored = reader.RestoreLatest();
+        if (journalRestored.FullSource != probeSession.FullSource || journalRestored.Records.Count != 2)
+            throw new InvalidOperationException("Archive and restore lost session contents.");
+        var destination = Path.Combine(dir, "destination");
+        var destinationStore = new SessionStore(destination);
+        if (reader.CopyTo(destinationStore) != 1 || destinationStore.Load().Single().FullSource != probeSession.FullSource)
+            throw new InvalidOperationException("History directory copy lost recovered session contents.");
+        var corruptDir = Path.Combine(dir, "corrupt"); Directory.CreateDirectory(corruptDir);
+        File.Copy(basePath, Path.Combine(corruptDir, Path.GetFileName(basePath)));
+        File.WriteAllText(Path.Combine(corruptDir, Path.GetFileName(basePath) + ".journal"), "{bad committed transaction}\n");
+        var warnings = new List<string>();
+        if (new SessionStore(corruptDir).Load(warnings.Add).Any() || warnings.Count != 1)
+            throw new InvalidOperationException("Damaged committed history was exposed as complete.");
+        Console.WriteLine("Journal recovery, revision, lock and compaction checks passed.");
+    }
+    finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
+    return;
+}
+
 if (args.Length == 1 && args[0] == "--session-coordinator")
 {
     static void CoordinatorCheck(bool condition, string description)

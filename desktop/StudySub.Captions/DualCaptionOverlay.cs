@@ -1,5 +1,6 @@
 using System.IO;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
@@ -25,6 +26,8 @@ public sealed class DualCaptionOverlay
     private readonly ScrollViewer _chineseScroll;
     private readonly Button _sourcePauseButton;
     private readonly Button _chinesePauseButton;
+    private readonly Button _sourceStopButton, _chineseStopButton;
+    private readonly TextBlock _sourceStatus, _chineseStatus;
     private Settings _settings;
     private bool _shown, _closing, _closedRaised, _syncing, _layoutAdjusting;
     private bool _paused;
@@ -33,6 +36,7 @@ public sealed class DualCaptionOverlay
     public event Action? Closed;
     public bool IsVisible => _sourceWindow.IsVisible && _chineseWindow.IsVisible;
     public Action? PauseRequested { get; set; }
+    public Action? StopRequested { get; set; }
 
     public DualCaptionOverlay(Window owner, string settingsPath)
     {
@@ -47,8 +51,8 @@ public sealed class DualCaptionOverlay
         // Keep enough room for both bars and their gap, while allowing slightly
         // more text before scrolling than the previous 45% per-window limit.
         var maxHeight = Math.Max(1, (bounds.Height - Gap) * 0.46);
-        (_sourceWindow, _sourceText, _sourceScroll, _sourcePauseButton) = CreateWindow("识别原文", 16, _settings.Source, maxHeight);
-        (_chineseWindow, _chineseText, _chineseScroll, _chinesePauseButton) = CreateWindow("中文字幕", 16, _settings.Chinese, maxHeight);
+        (_sourceWindow, _sourceText, _sourceScroll, _sourcePauseButton, _sourceStopButton, _sourceStatus) = CreateWindow("识别原文", 16, _settings.Source, maxHeight);
+        (_chineseWindow, _chineseText, _chineseScroll, _chinesePauseButton, _chineseStopButton, _chineseStatus) = CreateWindow("中文字幕", 16, _settings.Chinese, maxHeight);
         // Keep the caption bars visible when the main control window is minimized.
 
         _sourceWindow.LocationChanged += (_, _) => OnLocationChanged(isSource: true);
@@ -83,10 +87,12 @@ public sealed class DualCaptionOverlay
         _sourceWindow.Show();
         UpdatePositionCache();
         _layoutAdjusting = false;
-        if (!_settings.Source.HasPosition || !_settings.Chinese.HasPosition)
+        var hasBothPositions = _settings.Source.HasPosition && _settings.Chinese.HasPosition;
+        if (!hasBothPositions || _settings.Linked && HorizontalOverlap(_sourceWindow, _chineseWindow))
         {
             var orderedTop = _settings.EnglishOnTop ? _sourceWindow : _chineseWindow;
-            var preferredTop = orderedTop == _sourceWindow && _settings.Source.HasPosition
+            var preferredTop = hasBothPositions ? Math.Min(_sourceWindow.Top, _chineseWindow.Top)
+                : orderedTop == _sourceWindow && _settings.Source.HasPosition
                 ? _sourceWindow.Top
                 : orderedTop == _chineseWindow && _settings.Chinese.HasPosition
                     ? _chineseWindow.Top
@@ -125,12 +131,28 @@ public sealed class DualCaptionOverlay
         _chinesePauseButton.Content = paused ? "▶" : "Ⅱ";
         _sourcePauseButton.ToolTip = paused ? "恢复识别" : "暂停识别";
         _chinesePauseButton.ToolTip = paused ? "恢复识别" : "暂停识别";
+        System.Windows.Automation.AutomationProperties.SetName(_sourcePauseButton, (string)_sourcePauseButton.ToolTip);
+        System.Windows.Automation.AutomationProperties.SetName(_chinesePauseButton, (string)_chinesePauseButton.ToolTip);
     }
 
     public void SetPauseAvailable(bool available)
     {
         _sourcePauseButton.IsEnabled = available;
         _chinesePauseButton.IsEnabled = available;
+    }
+
+    public void SetSessionStatus(string status, bool stopAvailable, bool stopped = false)
+    {
+        foreach (var label in new[] { _sourceStatus, _chineseStatus })
+        { label.Text = status; label.Visibility = string.IsNullOrEmpty(status) ? Visibility.Collapsed : Visibility.Visible; }
+        foreach (var button in new[] { _sourceStopButton, _chineseStopButton })
+        {
+            button.Content = stopped ? "×" : "■";
+            button.ToolTip = stopped ? "关闭字幕窗" : "停止并保存，关闭字幕窗";
+            System.Windows.Automation.AutomationProperties.SetName(button, (string)button.ToolTip);
+            button.IsEnabled = stopAvailable;
+        }
+        if (stopped) SetPauseAvailable(false);
     }
 
     public void Close()
@@ -143,7 +165,7 @@ public sealed class DualCaptionOverlay
         NotifyClosedOnce();
     }
 
-    private (Window, TextBlock, ScrollViewer, Button) CreateWindow(string title, double defaultFontSize, PaneSettings pane, double maxHeight)
+    private (Window, TextBlock, ScrollViewer, Button, Button, TextBlock) CreateWindow(string title, double defaultFontSize, PaneSettings pane, double maxHeight)
     {
         var bounds = VirtualBounds();
         if (!double.IsFinite(pane.FontSize) || pane.FontSize < 6 || pane.FontSize > 96) pane.FontSize = defaultFontSize;
@@ -155,7 +177,7 @@ public sealed class DualCaptionOverlay
             FontSize = pane.FontSize,
             Foreground = Brushes.White,
             TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(12, 8, 150, 8)
+            Margin = new Thickness(12, 8, 6, 8)
         };
         var scroll = new ScrollViewer
         {
@@ -173,12 +195,21 @@ public sealed class DualCaptionOverlay
             ClipToBounds = true
         };
         var layout = new Grid();
+        layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star), MinHeight = 0 });
+        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 0 });
+        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         layout.Children.Add(scroll);
 
         var pause = CreateToolButton(_paused ? "▶" : "Ⅱ", _paused ? "恢复识别" : "暂停识别");
+        System.Windows.Automation.AutomationProperties.SetName(pause, (string)pause.ToolTip);
         pause.Click += (_, _) => PauseRequested?.Invoke();
         var drag = CreateToolButton("↕", "拖动字幕窗");
         var settingsButton = CreateToolButton("⚙", "字幕设置");
+        var stop = CreateToolButton("■", "停止并保存，关闭字幕窗");
+        stop.FontSize = 12;
+        System.Windows.Automation.AutomationProperties.SetName(stop, "停止并保存，关闭字幕窗");
+        stop.Click += (_, _) => StopRequested?.Invoke();
         var toolbar = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -190,7 +221,12 @@ public sealed class DualCaptionOverlay
         toolbar.Children.Add(pause);
         toolbar.Children.Add(drag);
         toolbar.Children.Add(settingsButton);
-        layout.Children.Add(toolbar);
+        toolbar.Children.Add(stop);
+        var toolbarSpace = new Border { Width = 161, Height = 32 };
+        Grid.SetColumn(toolbarSpace, 1); layout.Children.Add(toolbarSpace);
+        var status = new TextBlock { Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(12, 2, 12, 8), Visibility = Visibility.Collapsed };
+        Grid.SetRow(status, 1); Grid.SetColumnSpan(status, 2); layout.Children.Add(status);
 
         var resize = new Thumb
         {
@@ -210,7 +246,6 @@ public sealed class DualCaptionOverlay
             window.Width = Clamp(window.Width + e.HorizontalChange, window.MinWidth, Math.Min(window.MaxWidth, currentBounds.Right - window.Left));
         };
         resize.DragCompleted += (_, _) => SaveSettings();
-        layout.Children.Add(resize);
         card.Child = layout;
 
         window = new Window
@@ -240,6 +275,7 @@ public sealed class DualCaptionOverlay
             catch (InvalidOperationException) { }
         };
         if (window is null) throw new InvalidOperationException("字幕窗未初始化。");
+        CreateInteractiveLayer(window, toolbar, resize);
         var menu = BuildContextMenu(window, text, pane, card);
         window.ContextMenu = menu;
         card.ContextMenu = menu;
@@ -247,8 +283,92 @@ public sealed class DualCaptionOverlay
         text.ContextMenu = menu;
         toolbar.ContextMenu = menu;
         settingsButton.Click += (_, _) => { menu.PlacementTarget = settingsButton; menu.IsOpen = true; };
-        return (window, text, scroll, pause);
+        return (window, text, scroll, pause, stop, status);
     }
+
+    // A layered visual window can be entirely click-through. A separate,
+    // shaped input window keeps only the buttons and resize grip interactive.
+    private static void CreateInteractiveLayer(Window window, FrameworkElement toolbar, Thumb resize)
+    {
+        var inputGrid = new Grid();
+        inputGrid.Children.Add(toolbar);
+        inputGrid.Children.Add(resize);
+        var input = new Window
+        {
+            WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize,
+            AllowsTransparency = true, Background = Brushes.Transparent,
+            ShowActivated = false, ShowInTaskbar = false, Topmost = true,
+            Left = window.Left, Top = window.Top, Width = window.Width,
+            Height = Math.Max(window.MinHeight, 40), Content = inputGrid
+        };
+        resize.Background = new SolidColorBrush(Color.FromArgb(1, 255, 255, 255));
+        // The original template only drew the glyph; draw the full hit area too.
+        resize.Template = ResizeGripTemplate();
+        bool closing = false, updateQueued = false;
+        void UpdateInput()
+        {
+            updateQueued = false;
+            if (closing || !input.IsVisible || !window.IsVisible) return;
+            input.Left = window.Left; input.Top = window.Top;
+            input.Width = Math.Max(1, window.ActualWidth); input.Height = Math.Max(1, window.ActualHeight);
+            input.UpdateLayout();
+            var handle = new WindowInteropHelper(input).Handle;
+            if (handle == IntPtr.Zero || !toolbar.IsVisible || !resize.IsVisible) return;
+            var origin = input.PointToScreen(new Point(0, 0));
+            IntPtr RectFor(FrameworkElement element)
+            {
+                var topLeft = element.PointToScreen(new Point(0, 0));
+                var bottomRight = element.PointToScreen(new Point(element.ActualWidth, element.ActualHeight));
+                return CreateRectRgn((int)Math.Floor(topLeft.X - origin.X), (int)Math.Floor(topLeft.Y - origin.Y),
+                    (int)Math.Ceiling(bottomRight.X - origin.X), (int)Math.Ceiling(bottomRight.Y - origin.Y));
+            }
+            var area = RectFor(toolbar); var gripArea = RectFor(resize);
+            try
+            {
+                if (area == IntPtr.Zero || gripArea == IntPtr.Zero || CombineRgn(area, area, gripArea, 2) == 0) return;
+                if (SetWindowRgn(handle, area, true) != 0) area = IntPtr.Zero; // Windows owns it after success.
+            }
+            finally { if (area != IntPtr.Zero) DeleteObject(area); if (gripArea != IntPtr.Zero) DeleteObject(gripArea); }
+        }
+        void ScheduleUpdate()
+        {
+            if (closing || updateQueued) return;
+            updateQueued = true;
+            input.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Render, new Action(UpdateInput));
+        }
+        window.SourceInitialized += (_, _) =>
+        {
+            var hwnd = new WindowInteropHelper(window).Handle;
+            var flags = GetWindowLong(hwnd, -20);
+            SetWindowLong(hwnd, -20, flags | 0x20); // WS_EX_TRANSPARENT on layered visual window.
+        };
+        window.IsVisibleChanged += (_, _) =>
+        {
+            if (closing || !window.IsVisible) return;
+            // Do not show an owned window while the visual window is still
+            // inside its initial Show/layout pass: WPF can otherwise replace
+            // the requested width with MinWidth before it is persisted.
+            window.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() =>
+            {
+                if (closing || !window.IsVisible || input.IsVisible) return;
+                input.Left = window.Left; input.Top = window.Top;
+                input.Width = Math.Max(1, window.ActualWidth); input.Height = Math.Max(1, window.ActualHeight);
+                input.Owner = window;
+                input.Show(); ScheduleUpdate();
+            }));
+        };
+        window.LocationChanged += (_, _) => ScheduleUpdate();
+        window.SizeChanged += (_, _) => ScheduleUpdate();
+        input.DpiChanged += (_, _) => ScheduleUpdate();
+        window.Closed += (_, _) => { closing = true; if (input.IsVisible) input.Close(); };
+    }
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] private static extern int GetWindowLong(IntPtr hwnd, int index);
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongW")] private static extern int SetWindowLong(IntPtr hwnd, int index, int value);
+    [DllImport("user32.dll")] private static extern int SetWindowRgn(IntPtr hwnd, IntPtr region, bool redraw);
+    [DllImport("gdi32.dll")] private static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
+    [DllImport("gdi32.dll")] private static extern int CombineRgn(IntPtr destination, IntPtr first, IntPtr second, int mode);
+    [DllImport("gdi32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool DeleteObject(IntPtr handle);
 
     private static Button CreateToolButton(string label, string tooltip) => new()
     {
@@ -270,13 +390,15 @@ public sealed class DualCaptionOverlay
     private static ControlTemplate ResizeGripTemplate()
     {
         var template = new ControlTemplate(typeof(Thumb));
+        var baseGrid = new FrameworkElementFactory(typeof(Grid));
+        baseGrid.SetValue(Panel.BackgroundProperty, new SolidColorBrush(Color.FromArgb(1, 255, 255, 255)));
         var grip = new FrameworkElementFactory(typeof(TextBlock));
         grip.SetValue(TextBlock.TextProperty, "◢");
         grip.SetValue(TextBlock.ForegroundProperty, new SolidColorBrush(Color.FromArgb(170, 255, 255, 255)));
         grip.SetValue(TextBlock.FontSizeProperty, 13d);
         grip.SetValue(TextBlock.HorizontalAlignmentProperty, HorizontalAlignment.Right);
         grip.SetValue(TextBlock.VerticalAlignmentProperty, VerticalAlignment.Bottom);
-        template.VisualTree = grip;
+        baseGrid.AppendChild(grip); template.VisualTree = baseGrid;
         return template;
     }
 

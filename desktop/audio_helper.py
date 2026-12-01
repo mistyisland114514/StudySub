@@ -87,8 +87,32 @@ class SyntheticRelayTrace:
 
 def play_pipe_frame(output, samples, trace: SyntheticRelayTrace, pcm_bytes: int):
     trace.record_frame_received(pcm_bytes)
-    output.play(samples)
+    play_pipe_samples_exact(output, samples)
     trace.record_play_returned(pcm_bytes)
+
+
+def play_pipe_samples_exact(output, samples):
+    # SoundCard 0.4.4 can release more WASAPI frames than the remaining
+    # samples. That inserts extra time at each frame boundary. Limit every
+    # buffer to the actual number of samples that remain.
+    from soundcard.mediafoundation import _ffi
+    import numpy as np
+    data = np.asarray(samples, dtype=np.float32)
+    if data.ndim != 2 or data.shape[1] != len(set(output.channelmap)):
+        raise ValueError("Unexpected pipe audio channel layout")
+    order = sorted(range(len(output.channelmap)), key=lambda k: output.channelmap[k])
+    data = np.ascontiguousarray(data[:, order])
+    offset = 0
+    while offset < len(data):
+        count = min(output._render_available_frames(), len(data) - offset)
+        if count <= 0:
+            time.sleep(.001)
+            continue
+        block = data[offset:offset + count].tobytes()
+        buffer = output._render_buffer(count)
+        _ffi.memmove(buffer[0], block, len(block))
+        output._render_release(count)
+        offset += count
 
 
 def _check_render_cancelled(process_stopped, owned_processes_running):

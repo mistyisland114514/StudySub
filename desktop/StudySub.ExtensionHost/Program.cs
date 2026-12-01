@@ -16,12 +16,26 @@ internal static class Program
     static AudioSourceKind? _startedSourceKind;
     static bool _sharedRuntime;
     static volatile bool _sharedPaused;
+    static volatile bool _sharedFinished;
     static string? _sharedSessionId;
     static SessionCoordinatorClient? _sharedRuntimeClient;
     static CancellationTokenSource? _snapshotPushCancellation;
     static readonly SourceTokenRegistry SourceTokens = new();
     static readonly BrowserWindowPin WindowPin = new();
     static readonly SemaphoreSlim OutputLock = new(1);
+    // Temporary opt-in diagnostics: timing and sequence numbers only, no audio or captions.
+    static void AudioDiagnostic(string kind, int sequence, long elapsedMs, string phase = "")
+    {
+        var marker = Path.Combine(AppContext.BaseDirectory, "audio-diagnostics.flag");
+        if (!File.Exists(marker)) return;
+        try
+        {
+            var path = Path.Combine(Path.GetTempPath(), "StudySub-audio-diagnostics-" + Environment.ProcessId + ".jsonl");
+            if (File.Exists(path) && new FileInfo(path).Length > 4 * 1024 * 1024) return;
+            File.AppendAllText(path, JsonSerializer.Serialize(new { utc = DateTimeOffset.UtcNow, kind, sequence, elapsedMs, phase }) + Environment.NewLine);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
     static readonly ConcurrentDictionary<string, TaskCompletionSource<BrowserControlResponse>> ControlCalls = new(StringComparer.Ordinal);
     static string? _connectionRole;
     static CancellationTokenSource? _controlStop;
@@ -522,7 +536,7 @@ internal static class Program
         if (!Guid.TryParseExact(result.Snapshot.SessionId, "N", out _))
             throw new InvalidDataException("StudySub 返回的会话编号无效。");
         if (pipeConnection is not null) await pipeConnection.WaitAsync(TimeSpan.FromSeconds(8));
-        _sharedRuntime = true;
+        _sharedRuntime = true; _sharedFinished = false;
         _sharedSessionId = result.Snapshot.SessionId;
         _sharedPaused = result.Snapshot.State == SessionCoordinatorStates.Paused;
         _started = true;
@@ -556,7 +570,7 @@ internal static class Program
                     activeSession = new { state = "unknown", unknown = true, busy = true };
                 else
                 {
-                    _sharedRuntime = true;
+                    _sharedRuntime = true; _sharedFinished = false;
                     _sharedSessionId = current.Snapshot.SessionId;
                     _sharedPaused = current.Snapshot.State == SessionCoordinatorStates.Paused;
                     _sharedRuntimeClient = SessionClient();
@@ -583,7 +597,8 @@ internal static class Program
         paused = snapshot.State == SessionCoordinatorStates.Paused,
         total = snapshot.Total, records = snapshot.Records.Select(record => new { source = record.Source, chinese = record.Chinese }),
         source = snapshot.SourceText, chinese = snapshot.TranslationText,
-        status = snapshot.Status, session_id = snapshot.SessionId, revision = snapshot.Revision
+        status = snapshot.Status, session_id = snapshot.SessionId, revision = snapshot.Revision,
+        terminalReason = snapshot.TerminalReason is null ? null : new { source = "automatic-stop", safeDescription = snapshot.TerminalReason }
     };
 
     static async Task<object> HandleSharedRuntimeCommand(string type, JsonElement message)
@@ -618,7 +633,9 @@ internal static class Program
             case "stop_save":
             {
                 _snapshotPushCancellation?.Cancel();
-                var stopped = await SessionClient().RequestAsync("stop_save", sessionId, timeout: TimeSpan.FromSeconds(65));
+                var code = message.TryGetProperty("reason_code", out var reasonElement) && reasonElement.ValueKind == JsonValueKind.String ? reasonElement.GetString() : null;
+                if (code is not (null or "user-stop" or "track-ended" or "audio-backlog" or "audio-error" or "idle-timeout")) throw new InvalidDataException("无效浏览器停止原因。");
+                var stopped = await SessionClient().RequestAsync("stop_save", sessionId, data: JsonSerializer.SerializeToElement(new { reasonCode = code }), timeout: TimeSpan.FromSeconds(65));
                 var projected = ProjectSharedSnapshot(stopped.Snapshot);
                 if (stopped.Ok && stopped.Snapshot.State == SessionCoordinatorStates.Saved)
                 {
@@ -663,6 +680,7 @@ internal static class Program
                     var response = await SessionClient().RequestAsync("get_state", _sharedSessionId,
                         timeout: TimeSpan.FromSeconds(2), cancellationToken: cancellationToken);
                     _sharedPaused = response.Snapshot.State == SessionCoordinatorStates.Paused;
+                    if (response.Snapshot.State is SessionCoordinatorStates.Saved or SessionCoordinatorStates.Idle) _sharedFinished = true;
                     await Send(new { type = "snapshot", data = ProjectSharedSnapshot(response.Snapshot) });
                     if (response.Snapshot.State is SessionCoordinatorStates.Saved or SessionCoordinatorStates.Idle)
                     {
@@ -851,6 +869,7 @@ internal static class Program
         File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(new { id, action,
             format = message.TryGetProperty("format", out var format) ? format.GetString() : null,
             session_id = message.TryGetProperty("session_id", out var sessionId) ? sessionId.GetString() : null,
+            reason_code = message.TryGetProperty("reason_code", out var reasonCode) ? reasonCode.GetString() : null,
             paused = message.TryGetProperty("paused", out var paused) && paused.GetBoolean() }));
         File.Move(path + ".tmp", path, true);
         using var reply = await WaitFile("reply-" + id + ".json", action == "stop" ? 30 : 10);
@@ -871,6 +890,11 @@ internal static class Program
                 using var json = await Read(input); if (json is null) break;
                 var message = json.RootElement;
                 var type = message.GetProperty("type").GetString();
+                var diagnosticStart = Stopwatch.GetTimestamp();
+                var diagnosticId = type == "audio" && message.TryGetProperty("request_id", out var diagnosticRequest) ? diagnosticRequest.GetInt32() : 0;
+                if (type is "audio" or "snapshot") AudioDiagnostic("received-" + type, diagnosticId, 0);
+                if (type == "audio" && message.TryGetProperty("diagnostic_sent_ms", out var sent) && sent.TryGetInt64(out var sentMs))
+                    AudioDiagnostic("browser-to-host", diagnosticId, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - sentMs);
                 try
                 {
                     if (_connectionRole is null)
@@ -903,7 +927,7 @@ internal static class Program
                             await _app.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15));
                         }
                         _app?.Dispose(); _app = null; _pipe?.Dispose(); _pipe = null; _directory = null;
-                        _sharedRuntime = false; _sharedSessionId = null; _sharedRuntimeClient = null; _sharedPaused = false;
+                        _sharedRuntime = false; _sharedSessionId = null; _sharedRuntimeClient = null; _sharedPaused = false; _sharedFinished = false;
                         _startedSourceKind = null;
                         _claimedDesktopBindingId = null; _claimedDesktopRequestId = null; _claimedDesktopStartAttempted = false;
                         await Send(new { type = "reset", data = new { ok = true } });
@@ -953,6 +977,14 @@ internal static class Program
                     else if (type == "start") await Start(message);
                     else if (type == "audio")
                     {
+                        // Once the desktop has confirmed a saved session, old
+                        // in-flight browser blocks must not tear down the port
+                        // before the browser receives its final save response.
+                        if (_sharedRuntime && _sharedFinished)
+                        {
+                            await Send(new { type = "ack", request_id = message.GetProperty("request_id").GetInt32() });
+                            continue;
+                        }
                         if (_startedSourceKind is not { } sourceKind || !SourceDescriptor.AcceptsBrowserPcm(sourceKind))
                             throw new InvalidOperationException("所选音源不接受浏览器 PCM 帧；不会将标签页声音混入当前会话。");
                         var sharedTabPipe = _sharedRuntime && sourceKind == AudioSourceKind.BrowserTab;
@@ -971,7 +1003,8 @@ internal static class Program
                         }
                         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
                         await FramedPipeWriter.WriteFrameAndAcknowledgeAsync(_pipe, pcm, limit.Token,
-                            () => Send(new { type = "ack", request_id = requestId }));
+                            async () => { AudioDiagnostic("pipe-written", requestId, (long)Stopwatch.GetElapsedTime(diagnosticStart).TotalMilliseconds); await Send(new { type = "ack", request_id = requestId }); });
+                        AudioDiagnostic("ack-sent", requestId, (long)Stopwatch.GetElapsedTime(diagnosticStart).TotalMilliseconds);
                     }
                     else if (type == "snapshot")
                     {
@@ -985,6 +1018,7 @@ internal static class Program
                             if (_directory is null) throw new InvalidOperationException("尚未开始。");
                             using var snapshot = await WaitFile("snapshot.json", 3); await Send(new { type = "snapshot", data = snapshot.RootElement.Clone() });
                         }
+                        AudioDiagnostic("snapshot-complete", 0, (long)Stopwatch.GetElapsedTime(diagnosticStart).TotalMilliseconds);
                     }
                     else if (type == "dashboard")
                     {
@@ -1045,6 +1079,7 @@ internal static class Program
                 }
                 catch (FramedPipeWriteException error)
                 {
+                    AudioDiagnostic("pipe-error", diagnosticId, (long)Stopwatch.GetElapsedTime(diagnosticStart).TotalMilliseconds, error.Stage);
                     if (type == "audio" && _sharedRuntime && _sharedSessionId is { } sharedSession)
                     {
                         try
@@ -1072,6 +1107,7 @@ internal static class Program
                 }
                 catch (Exception error)
                 {
+                    if (type is "audio" or "snapshot") AudioDiagnostic("error-" + type, diagnosticId, (long)Stopwatch.GetElapsedTime(diagnosticStart).TotalMilliseconds, error.GetType().Name);
                     if (type == "start" && !_started && _claimedDesktopStartAttempted && _claimedDesktopBindingId is { } failedBinding)
                         PendingDesktopStore.TrySetBindingState(failedBinding, BrowserControlPendingStates.FailedBeforeStart);
                     await Send(new { type = "error", error = error.Message }); if (_connectionRole is null || type is "start" or "audio") break;

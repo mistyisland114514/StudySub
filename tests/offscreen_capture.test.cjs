@@ -290,10 +290,11 @@ test("Offscreen bounds unacknowledged audio and saves once when the queue reache
   await h.command("start-tab", { streamId: "synthetic-stream", tabId: 4, title: "Synthetic tab" });
   const processor = h.getWorklet();
   const buffer = new Int16Array(128); buffer[0] = 4096;
-  for (let index = 0; index < 9; index += 1) processor.port.onmessage({ data: { type: "audio", buffer: buffer.buffer } });
+  for (let index = 0; index < 25; index += 1) processor.port.onmessage({ data: { type: "audio", buffer: buffer.buffer } });
   await new Promise(resolve => setTimeout(resolve, 10));
-  assert.equal(h.nativeWrites.filter(item => item.type === "audio").length, 8);
+  assert.equal(h.nativeWrites.filter(item => item.type === "audio").length, 24);
   assert.equal(h.nativeWrites.filter(item => item.type === "stop_save").length, 1);
+  assert.equal(h.nativeWrites.find(item => item.type === "stop_save").reason_code, "audio-backlog");
   assert.equal(h.tracks(), 1);
 });
 
@@ -356,6 +357,29 @@ test("ending the captured tab track requests one final save", async () => {
   h.getTrack().onended();
   await new Promise(resolve => setTimeout(resolve, 10));
   assert.equal(h.nativeWrites.filter(item => item.type === "stop_save").length, 1);
+  assert.equal(h.nativeWrites.find(item => item.type === "stop_save").reason_code, "track-ended");
+  assert.equal(h.tracks(), 1);
+});
+
+test("desktop idle stop retains its reason and saves the matching browser session", async () => {
+  const h = harness();
+  await h.command("start-tab", { streamId: "synthetic-stream", tabId: 4, title: "Synthetic tab" });
+  h.getOwner().onMessage.fire({ type: "desktop-control", operation: "stop_save", reasonCode: "idle-timeout", requestId: "idle-1", sessionId: "session-1" });
+  await new Promise(resolve => setTimeout(resolve, 10));
+  const sent = h.nativeWrites.find(item => item.type === "stop_save");
+  assert.equal(sent.reason_code, "idle-timeout");
+  assert.equal(sent.session_id, "session-1");
+  assert.equal(h.leaseWrites.find(item => item.requestId === "idle-1")?.result?.state, "saved");
+});
+
+test("a locally saved automatic stop remains visible in the browser control", async () => {
+  const h = harness();
+  await h.command("start-tab", { streamId: "synthetic-stream", tabId: 4, title: "Synthetic tab" });
+  h.getNative().onMessage.fire({ type: "snapshot", data: { session_id: "session-1", running: false,
+    terminalReason: { source: "automatic-stop", safeDescription: "长时间没有新字幕，翻译已自动停止。" } } });
+  await new Promise(resolve => setTimeout(resolve, 10));
+  const saved = h.publications.find(item => item.event === "saved");
+  assert.equal(saved?.reason, "长时间没有新字幕，翻译已自动停止。");
   assert.equal(h.tracks(), 1);
 });
 

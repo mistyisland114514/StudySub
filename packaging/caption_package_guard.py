@@ -243,13 +243,15 @@ def copy_helper_from_manifest(source: Path, target: Path, manifest_path: Path) -
 
 
 def validate_helper_source_pair(repo_root: Path, source: Path, manifest_path: Path) -> str:
-    """Accept only the historical 0.3.7 pin or this release's explicit pin."""
+    """Accept only explicitly pinned helper source and manifest pairs."""
     root = repo_root.resolve()
     allowed = {
         (root / "dist/StudySub-ExtensionCompanion-0.3.7-preview-r1-win-x64/audio-helper").resolve():
             (root / "packaging/audio-helper-037-source.json").resolve(),
         (root / "build/audio-routing/helper-render-init-release/audio-helper").resolve():
             (root / "packaging/audio-helper-038-source.json").resolve(),
+        (root / "build/audio-helper-049/audio-helper").resolve():
+            (root / "packaging/audio-helper-049-source.json").resolve(),
     }
     source_full = source.resolve()
     manifest_full = manifest_path.resolve()
@@ -258,7 +260,7 @@ def validate_helper_source_pair(repo_root: Path, source: Path, manifest_path: Pa
         raise ValueError("helper source and manifest must be one of the explicitly pinned release pairs")
     if not source_full.is_dir() or not manifest_full.is_file():
         raise ValueError("pinned helper source or manifest is missing")
-    return "037" if "037" in expected_manifest.name else "038"
+    return next(family for family in ("037", "038", "049") if family in expected_manifest.name)
 
 
 def main() -> None:

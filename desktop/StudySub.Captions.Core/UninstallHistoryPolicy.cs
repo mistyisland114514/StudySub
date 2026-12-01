@@ -16,7 +16,7 @@ public sealed record UninstallHistoryInspection(
 public static class UninstallHistoryPolicy
 {
     private static readonly System.Text.RegularExpressions.Regex ActiveName = new(
-        "^[0-9a-fA-F]{32}\\.session\\.json$",
+        "^[0-9a-fA-F]{32}\\.session\\.json(?:\\.journal)?$",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.Compiled);
     private static readonly System.Text.RegularExpressions.Regex DeletedName = new(
         "^[0-9]{19}-[0-9a-fA-F]{32}-[0-9a-fA-F]{32}\\.session\\.json$",

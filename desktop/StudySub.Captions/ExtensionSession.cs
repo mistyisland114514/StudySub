@@ -131,7 +131,8 @@ public partial class MainWindow
                             else if (action == "stop_save")
                             {
                                 while (_starting || _pausing || _stopping) await Task.Delay(50);
-                                await StopAsync(CaptionTerminalReason.Create("user-stop", "browser-control-stop-save", "本次翻译已由桌面请求停止并保存。"));
+                                var code = command.TryGetProperty("reason_code", out var reasonValue) && reasonValue.ValueKind == JsonValueKind.String ? reasonValue.GetString() : null;
+                                await StopAsync(CaptionTerminalReason.FromBrowserStopCode(code));
                                 if (_running || AudioRouteClient.RecoveryPending) throw new InvalidOperationException("本机翻译或声音恢复仍未确认，不能报告已保存。");
                                 response = new { ok = true, state = "saved", snapshot = ExtensionSnapshot() };
                             }
@@ -189,7 +190,7 @@ public partial class MainWindow
         {
             host?.Dispose();
             CaptionStartupTrace.Write("extension-session-finish-begin", new { });
-            try { await FinishExtensionSessionAsync(CaptionTerminalReason.Create("user-stop", "host-disconnect", "扩展连接已关闭。")); }
+            try { await FinishExtensionSessionAsync(CaptionTerminalReason.Create("source-disconnected", "host-disconnect", "扩展连接已断开，翻译正在停止。")); }
             finally
             {
                 CaptionStartupTrace.Write("extension-session-finish-complete", new { });
@@ -205,6 +206,9 @@ public partial class MainWindow
         while (_starting || _pausing || _stopping) await Task.Delay(50);
         if (_running) await StopAsync(reason ?? CaptionTerminalReason.Create("extension-loop", "session-finish", "扩展会话正在结束。"));
         _extensionExiting = true;
+        // A terminal error must remain visible until the user dismisses it;
+        // if saving failed, keep the retry button and this process alive too.
+        if (_overlay?.IsVisible == true && (_running || _terminalReason.First is { Source: not "user-stop" })) return;
         Close();
     }
 }

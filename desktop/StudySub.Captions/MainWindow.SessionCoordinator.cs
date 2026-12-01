@@ -13,6 +13,7 @@ public partial class MainWindow
     private readonly SemaphoreSlim _sessionCoordinatorCommands = new(1, 1);
     private bool _coordinatorSettingSource;
     private AudioSourceKind? _coordinatorSourceKind;
+    private string? _coordinatorDesktopRequestId;
     private int? _coordinatorPipeOwnerPid;
     private long? _coordinatorPipeOwnerCreated;
     private DispatcherTimer? _coordinatorPipeMonitor;
@@ -37,6 +38,12 @@ public partial class MainWindow
         try
         {
             server = new SessionCoordinatorServer(descriptor, clients, DispatchSessionCoordinatorAsync);
+            const string discoveryWarning = "控制窗连接暂时异常，正在重试；如需停止请在本主面板点击停止并保存。";
+            server.DiscoveryHealthChanged += healthy => Dispatcher.BeginInvoke(() =>
+            {
+                if (!healthy) StatusText.Text = discoveryWarning;
+                else if (StatusText.Text == discoveryWarning) StatusText.Text = "控制窗连接已恢复。";
+            });
             _sessionLedger = new SessionCoordinatorLedger(server.Generation);
             _sessionCoordinator = server;
             await server.StartAsync();
@@ -100,7 +107,11 @@ public partial class MainWindow
                             var stopDeadline = DateTimeOffset.UtcNow.AddSeconds(60);
                             while (_stopping && DateTimeOffset.UtcNow < stopDeadline) await Task.Delay(50, cancellationToken);
                         }
-                        else if (_running) await StopAsync(CaptionTerminalReason.Create("user-stop", "coordinator-stop-save", "本次翻译已由连接面板停止。"));
+                        else if (_running)
+                        {
+                            var code = request.Data.ValueKind == JsonValueKind.Object && request.Data.TryGetProperty("reasonCode", out var codeValue) && codeValue.ValueKind == JsonValueKind.String ? codeValue.GetString() : null;
+                            await StopAsync(CaptionTerminalReason.FromBrowserStopCode(code));
+                        }
                         current = ledger.Snapshot;
                         ok = current.State == SessionCoordinatorStates.Saved;
                         if (!ok) error = "停止、保存或声音恢复尚未确认，请在桌面面板完成收尾。";
@@ -208,6 +219,7 @@ public partial class MainWindow
                             "microphone" => AudioSourceKind.Microphone,
                             _ => AudioSourceKind.SystemPlayback
                         };
+                        _coordinatorDesktopRequestId = desktopRequestId;
                         _coordinatorBrowserHandoff = isBrowserHandoff;
                         try { StartClick(this, new RoutedEventArgs()); }
                         finally { _coordinatorBrowserHandoff = false; }
@@ -227,6 +239,7 @@ public partial class MainWindow
                         if (!ok && !_running)
                         {
                             _coordinatorSourceKind = null;
+                            _coordinatorDesktopRequestId = null;
                             StopCoordinatorPipeMonitor();
                         }
                         break;
@@ -304,7 +317,8 @@ public partial class MainWindow
         {
             if (current.State != SessionCoordinatorStates.Stopping)
                 _sessionLedger.TryBeginStop(current.Generation, current.SessionId, out _);
-            _sessionLedger.TryMarkSaved(current.Generation, current.SessionId, out _);
+            var reason = _terminalReason.First is { Source: not "user-stop" } terminal ? terminal.SafeDescription : null;
+            _sessionLedger.TryMarkSaved(current.Generation, current.SessionId, out _, reason);
             StopCoordinatorPipeMonitor();
         }
         else _sessionLedger.TryMarkRecoveryRequired(current.Generation, current.SessionId,
@@ -343,6 +357,7 @@ public partial class MainWindow
         _coordinatorPipeOwnerCreated = null;
         _coordinatorPipeOwnerLost = false;
         _coordinatorSourceKind = null;
+        _coordinatorDesktopRequestId = null;
     }
 
     private async void CoordinatorPipeMonitorTick(object? sender, EventArgs e)
@@ -376,7 +391,7 @@ public partial class MainWindow
     {
         if (_sessionLedger is null || _currentRunId is null || _active is null) return;
         _sessionLedger.TryUpdateText(_sessionLedger.Snapshot.Generation, _currentRunId,
-            _accumulator.Text, LiveChinese.Text, StatusText.Text, _active.Records.Count,
+            LiveOriginal.Text, LiveChinese.Text, StatusText.Text, _active.Records.Count,
             _active.Records.TakeLast(10).Select(record => new SessionCoordinatorCaption(record.SourceText, record.TranslationText)).ToArray(), out _);
     }
 }

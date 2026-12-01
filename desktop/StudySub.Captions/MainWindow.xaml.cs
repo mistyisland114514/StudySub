@@ -36,6 +36,10 @@ public partial class MainWindow : Window
     private readonly FirstCaptionWaitState _firstCaptionWait = new();
     private readonly SentenceTranslationGate _sentenceGate = new();
     private TimeSpan _lastSavedAt;
+    private readonly CaptionIdleTimer _captionIdleTimer = new();
+    private int _idleStopMinutes = 8;
+    private TimeSpan _nextIdleRetryAt;
+    private bool _overlayStopPending;
     private readonly LiveTranslation _liveTranslation = new();
     private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
     private CancellationTokenSource _translations = new();
@@ -43,6 +47,7 @@ public partial class MainWindow : Window
     private bool _overlayPreferenceReady;
     private bool _showingOverlayPreview;
     private bool _closingOverlayForShutdown;
+    private bool _closingOverlayAfterStop;
     private string OverlayPreferencePath => Path.Combine(_paths.ConfigDirectory, "overlay-visible.txt");
     private readonly PreviewTranslation _preview;
     private string _demoSource = "", _demoChinese = "";
@@ -80,7 +85,9 @@ public partial class MainWindow : Window
         _historyOnly = historyOnly;
         CaptionStartupTrace.Write("initialize-component-begin", new { historyOnly, settingsOnly });
         InitializeComponent();
-        OverlayToggle.IsChecked = true;
+        try { OverlayToggle.IsChecked = !File.Exists(OverlayPreferencePath) || File.ReadAllText(OverlayPreferencePath).Trim() != "false"; }
+        catch (IOException) { OverlayToggle.IsChecked = true; }
+        catch (UnauthorizedAccessException) { OverlayToggle.IsChecked = true; }
         _overlayPreferenceReady = true;
         ThemeService.BindSelector(ThemeSelector, this);
         UpdateSourceControls();
@@ -270,8 +277,11 @@ public partial class MainWindow : Window
         InvalidateSourceEnumeration();
         UpdateSourceControls();
         StatusText.Text = "正在连接 Windows 实时字幕；若系统提示首次设置，请自行完成语言包下载。";
+        var beganJournal = false;
         try
         {
+            _idleStopMinutes = _translationSettings.Load().IdleStopMinutes;
+            if (_idleStopMinutes is < 0 or > 1440) throw new InvalidDataException("无新字幕自动停止设置无效，请重新保存设置。");
             var sourceKind = selectedAudio?.PipeName is not null ? AudioSourceKind.BrowserTab : startSourceMode switch
             {
                 1 => AudioSourceKind.Application,
@@ -318,15 +328,17 @@ public partial class MainWindow : Window
             else _active.SourceLabel = "默认系统整体声音";
             HistorySearch.Text = ""; _sessions.Insert(0, _active); SessionBox.SelectedItem = _active;
             _translations.Dispose(); _translations = new CancellationTokenSource();
-            _running = true; _paused = false; _previewSegmentStart = 0; _sentenceGate.Reset(); _liveTranslation.Reset(); _preview.Reset(); _lastSavedAt = _clock.Elapsed;
+            _store.BeginLive(_active); beganJournal = true;
+            _running = true; _paused = false; _previewSegmentStart = 0; _sentenceGate.Reset(); _liveTranslation.Reset(); _preview.Reset(); _lastSavedAt = _clock.Elapsed; _captionIdleTimer.Start(_clock.Elapsed); _nextIdleRetryAt = TimeSpan.Zero;
             if (OverlayToggle.IsChecked == true) ToggleOverlay(this, new RoutedEventArgs());
             HistoryGrid.IsReadOnly = true; SessionBox.IsEnabled = false; StopButton.IsEnabled = true;
             TitleBox.IsEnabled = false; RetryButton.IsEnabled = false;
             _demoSource = _demoChinese = "";
             _firstCaptionWait.Start(_clock.Elapsed);
             LiveOriginal.Text = "等待新的字幕内容…"; LiveChinese.Text = ""; TranslatedSource.Text = ""; UpdateOverlay();
-            _store.Save(_active); _timer.Start(); PauseButton.IsEnabled = true; PauseButton.Content = "暂停";
+            _timer.Start(); PauseButton.IsEnabled = true; PauseButton.Content = "暂停";
             _overlay?.SetPaused(false);
+            _overlay?.SetPauseAvailable(true); _overlay?.SetSessionStatus("", true);
             StatusText.Text = FirstCaptionWaitStatus;
             PublishCoordinatorSessionStarted();
             UpdateSourceControls();
@@ -335,10 +347,21 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             var releaseLease = true;
+            var historyFailure = "";
+            _running = false; _timer.Stop();
+            if (beganJournal && _active is not null)
+            {
+                try { _active.EndedAt = DateTimeOffset.Now; _store.CompleteLive(_active); }
+                catch (Exception saveError)
+                {
+                    _store.AbandonLive(_active);
+                    historyFailure = "；历史收尾未确认，已保留可恢复记录：" + saveError.Message;
+                }
+            }
             _firstCaptionWait.Reset();
             if (_currentRunId is not null) CaptionRunTrace.Write(AudioRouteClient.DirectoryPath, _currentRunId, "main", "start-failed", new { phase = "caption-connect-or-session-start", error = ex.Message });
             _bridge.CloseOwnedWindow();
-            StatusText.Text = ex.Message; StartButton.IsEnabled = true;
+            StatusText.Text = ex.Message + historyFailure; StartButton.IsEnabled = true;
             if (_audioRoute is not null)
             {
                 try { await _audioRoute.DisposeAsync(); _audioRoute = null; }
@@ -374,6 +397,12 @@ public partial class MainWindow : Window
             if (StatusText.Text == CaptionUiRecoveryStatus && _terminalReason.First is null)
                 StatusText.Text = FirstCaptionDisplayStatus;
             if (read.Disposition == CaptionReadDisposition.TextAvailable) Observe(read.Text);
+            if (_clock.Elapsed >= _nextIdleRetryAt && _captionIdleTimer.IsExpired(_clock.Elapsed, _idleStopMinutes, _paused))
+            {
+                var reason = CaptionTerminalReason.Create("idle-timeout", "no-new-caption", $"连续 {_idleStopMinutes} 分钟没有新字幕，已自动停止。");
+                if (!await RequestOverlayStopAsync(reason)) _nextIdleRetryAt = _clock.Elapsed + TimeSpan.FromSeconds(15);
+                return;
+            }
             if (BackgroundToggle.IsChecked == true && (OverlayToggle.IsChecked == true || _extensionMode) && !_bridge.IsBackground)
             {
                 phase = "caption-background-transition";
@@ -406,11 +435,23 @@ public partial class MainWindow : Window
         var changed = _accumulator.Observe(text);
         if (changed)
         {
+            _captionIdleTimer.ObserveNewText(_clock.Elapsed);
             // Diagnostics retain only this session's accepted text, never the
             // previous viewport baseline or speech observed during a pause.
-            _active.RecentSnapshots.Add(_accumulator.Text);
+            // Keep only a short diagnostic tail; the complete source is in
+            // the session itself, not sixteen repeated full-session copies.
+            var diagnosticText = _accumulator.Text;
+            var diagnosticStart = Math.Max(0, diagnosticText.Length - 4000);
+            if (diagnosticStart > 0 && char.IsLowSurrogate(diagnosticText[diagnosticStart]) && char.IsHighSurrogate(diagnosticText[diagnosticStart - 1])) diagnosticStart++;
+            _active.RecentSnapshots.Add(diagnosticText[diagnosticStart..]);
             if (_active.RecentSnapshots.Count > 16) _active.RecentSnapshots.RemoveAt(0);
-            LiveOriginal.Text = string.Join(" ", CaptionAccumulator.SplitSentences(_accumulator.Text).TakeLast(2));
+            var liveText = string.Join(" ", CaptionAccumulator.SplitSentences(_accumulator.Text).TakeLast(2));
+            // Keep the recent end visible even when recognition emits a long
+            // unpunctuated sentence; the complete text remains in the session.
+            var liveStart = Math.Max(0, liveText.Length - 1000);
+            if (liveStart > 0 && char.IsLowSurrogate(liveText[liveStart]) && char.IsHighSurrogate(liveText[liveStart - 1])) liveStart++;
+            LiveOriginal.Text = liveText[liveStart..];
+            LiveOriginal.ScrollToEnd();
             if (string.IsNullOrEmpty(_preview.Chinese)) LiveChinese.Text = "";
             UpdateOverlay();
             if (_firstCaptionWait.IsWaiting)
@@ -572,6 +613,10 @@ public partial class MainWindow : Window
         RecordStopReason(reason ?? CaptionTerminalReason.Create("user-stop", "stop-request", "本次翻译已由用户停止。"));
         if (_stopping || !_running || _pausing) return;
         _stopping = true; _timer.Stop(); _preview.Stop(); StopButton.IsEnabled = false;
+        _overlay?.SetPauseAvailable(false);
+        var stopDescription = _terminalReason.First is { Source: not "user-stop" } terminalReason
+            ? terminalReason.SafeDescription + " 正在停止并保存…" : "正在停止并保存…";
+        _overlay?.SetSessionStatus(stopDescription, false);
         PublishCoordinatorStopping();
         var stopCompleted = false;
         InvalidateSourceEnumeration();
@@ -616,7 +661,7 @@ public partial class MainWindow : Window
                 _pending.Clear();
                 while (_pumping) await Task.Delay(50);
             }
-            if (_active != null) _store.Save(_active);
+            if (_active != null) _store.CompleteLive(_active);
             if (_currentRunId is not null) CaptionRunTrace.Write(AudioRouteClient.DirectoryPath, _currentRunId, "main", "session-save-complete", new { sessionSaved = _active is not null, captionPid = _bridge.BoundProcessId, captionCreated = _bridge.BoundProcessCreated });
             StatusText.Text = _terminalReason.First is { Source: not "user-stop" } terminal
                 ? terminal.SafeDescription + " 记录已保存。可在历史页查看。"
@@ -651,6 +696,7 @@ public partial class MainWindow : Window
                 if (!AudioRouteClient.RecoveryPending) ReleaseSessionLease();
             }
             PublishCoordinatorStop(stopCompleted);
+            _overlay?.SetSessionStatus(stopCompleted ? StatusText.Text : "停止或保存未确认，请点击停止按钮重试或打开主面板。", !_overlayStopPending, stopCompleted);
         }
     }
 
@@ -937,11 +983,74 @@ public partial class MainWindow : Window
         {
             _overlay = new DualCaptionOverlay(this, _paths.OverlaySettingsPath);
             _overlay.PauseRequested += () => { if (_running) PauseClick(this, new RoutedEventArgs()); };
-            _overlay.Closed += () => { _overlay = null; if (!_closingOverlayForShutdown) OverlayToggle.IsChecked = false; _bridge.TrySetBackground(false, out _); ApplySystemBackground(); };
+            _overlay.StopRequested += async () =>
+            {
+                var currentOverlay = _overlay;
+                if (_stopping || _starting || _pausing) return;
+                if (_running && !await RequestOverlayStopAsync(CaptionTerminalReason.Create("user-stop", "overlay-stop-save", "已从字幕窗请求停止并保存。"))) return;
+                if (!_running && !_stopping && ReferenceEquals(currentOverlay, _overlay))
+                {
+                    _closingOverlayAfterStop = true;
+                    try { currentOverlay?.Close(); }
+                    finally { _closingOverlayAfterStop = false; }
+                }
+            };
+            _overlay.Closed += () =>
+            {
+                _overlay = null;
+                if (!_closingOverlayForShutdown && !_closingOverlayAfterStop) OverlayToggle.IsChecked = false;
+                _bridge.TrySetBackground(false, out _); ApplySystemBackground();
+                if (_extensionMode && _extensionExiting && !_closingOverlayForShutdown) _ = Dispatcher.BeginInvoke(() => Close());
+            };
             _overlay.SetPaused(!_running || _paused);
             _overlay.Show(); UpdateOverlay(); ApplySystemBackground();
         }
         else if (OverlayToggle.IsChecked != true) _overlay?.Close();
+    }
+
+    private async Task<bool> RequestOverlayStopAsync(CaptionTerminalReason reason)
+    {
+        if (_overlayStopPending) return false;
+        _overlayStopPending = true;
+        try
+        {
+            var browserTab = _coordinatorSourceKind == AudioSourceKind.BrowserTab ||
+                (ApplicationBox.SelectedItem as AudioApplication)?.PipeName is not null;
+            if (!browserTab)
+            {
+                await StopAsync(reason);
+                _overlay?.SetSessionStatus(!_running ? StatusText.Text : "停止或保存未确认，请重试或打开主面板。", true, !_running);
+                return !_running && !_stopping;
+            }
+
+            var sessionId = _extensionSessionId ?? _currentRunId;
+            if (sessionId is null) throw new InvalidOperationException("无法确认浏览器会话编号。");
+            _overlay?.SetPauseAvailable(false);
+            _overlay?.SetSessionStatus("正在请求停止并保存…", false);
+            var client = new BrowserControlClient(_paths, AppContext.BaseDirectory);
+            foreach (var connection in await client.DiscoverConnectionsAsync())
+            {
+                client.SelectConnection(connection.Generation);
+                BrowserControlResponse state;
+                try { state = await client.RequestAsync("get_state", sessionId, new { pendingRequestId = _coordinatorDesktopRequestId }); }
+                catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException or TimeoutException or OperationCanceledException or UnauthorizedAccessException or System.Text.Json.JsonException or ArgumentException) { continue; }
+                if (!state.Ok || state.SessionId != sessionId || state.State is not ("running" or "paused")) continue;
+                var code = reason.Source == "idle-timeout" ? "idle-timeout" : "user-stop";
+                var stopped = await client.RequestAsync("stop_save", sessionId, new { reasonCode = code });
+                if (!stopped.Ok || stopped.State != "saved") throw new InvalidOperationException(stopped.Error ?? "浏览器尚未确认停止和保存。");
+                if (!_running && !_stopping) _overlay?.SetSessionStatus(StatusText.Text, true, true);
+                return !_running && !_stopping;
+            }
+            throw new InvalidOperationException("无法确认当前浏览器会话。请在控制窗停止并保存。");
+        }
+        catch (Exception error)
+        {
+            StatusText.Text = "停止或保存尚未确认：" + error.Message;
+            _overlay?.SetSessionStatus(_running ? "停止或保存尚未确认，请重试或在控制窗停止。" : "本机记录已保存，但控制窗状态尚未确认，请在控制窗检查。", true, !_running);
+            _overlay?.SetPauseAvailable(_running && !_pausing);
+            return false;
+        }
+        finally { _overlayStopPending = false; }
     }
     private void BackgroundChanged(object sender, RoutedEventArgs e) => ApplySystemBackground();
     private void ApplySystemBackground()
@@ -1039,7 +1148,7 @@ public partial class MainWindow : Window
                 _previewSegmentStart = _accumulator.Text.Length;
                 _accumulator.ResumeFrom(baseline); _lastSnapshot = baseline;
                 _translations.Dispose(); _translations = new CancellationTokenSource();
-                _preview.Reset(); _paused = false; _firstCaptionWait.Resume(_clock.Elapsed); _timer.Start();
+                _preview.Reset(); _paused = false; _captionIdleTimer.Resume(_clock.Elapsed); _firstCaptionWait.Resume(_clock.Elapsed); _timer.Start();
                 _overlay?.SetPaused(false); PauseButton.Content = "暂停";
                 StatusText.Text = FirstCaptionDisplayStatus;
                 return true;
@@ -1075,6 +1184,8 @@ public partial class MainWindow : Window
     {
         if (!_running && !string.IsNullOrEmpty(_demoSource))
             _overlay?.Update(_demoSource, _demoChinese);
+        else if (!_running && _active?.Records.Any(row => !string.IsNullOrWhiteSpace(row.TranslationText)) == true)
+            _overlay?.Update(LiveOriginal.Text, LiveChinese.Text);
         else if (_running && _firstCaptionWait.IsWaiting && string.IsNullOrEmpty(_liveTranslation.Source) && string.IsNullOrEmpty(_preview.Source))
             _overlay?.Update(_firstCaptionWait.Display == FirstCaptionWaitDisplay.Prompt
                 ? "等待字幕输入：请确认正在播放声音。"
@@ -1108,13 +1219,17 @@ public partial class MainWindow : Window
     private void RefreshLiveRecords()
     {
         if (_active == null || _running) return;
-        for (var i = _active.Records.Count - 1; i >= 0; i--)
-        {
-            var row = _active.Records[i];
-            if (string.IsNullOrWhiteSpace(row.TranslationText)) continue;
-            ShowTranslation(i, row.Revision, row.SourceText, row.TranslationText);
-            break;
-        }
+        var recent = _active.Records
+            .Where(row => !string.IsNullOrWhiteSpace(row.TranslationText))
+            .TakeLast(3)
+            .ToArray();
+        if (recent.Length == 0) return;
+
+        LiveOriginal.Text = string.Join(Environment.NewLine, recent.Select(row => row.SourceText));
+        TranslatedSource.Text = "最近几句译文对应原文：" + string.Join(" / ", recent.Select(row => row.SourceText));
+        LiveChinese.Text = string.Join(Environment.NewLine, recent.Select(row => row.TranslationText));
+        _overlay?.Update(LiveOriginal.Text, LiveChinese.Text);
+        PublishCoordinatorText();
     }
     private void ShowTranslation(int position, int revision, string source, string chinese)
     {

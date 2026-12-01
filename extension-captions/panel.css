@@ -58,6 +58,8 @@ button:focus-visible, select:focus-visible, summary:focus-visible, input:focus-v
 .secondary-button { background:var(--raised) }
 .captions-card h3 { color:var(--text); font-size:12px; margin:12px 0 6px }
 .captions-card p { min-height:54px; margin:0; padding:12px; border:1px solid var(--border); border-radius:7px; background:var(--app); white-space:pre-wrap; overflow-wrap:anywhere }
+#source { max-height:12em; overflow-y:auto }
+#source.has-earlier-text { mask-image:linear-gradient(to bottom, transparent, #000 1.5em) }
 #source:empty:before { content:"识别的原文会显示在这里"; color:var(--secondary); font-size:12px }
 #chinese:empty:before { content:"翻译结果会显示在这里"; color:var(--secondary); font-size:12px }
 #chinese { font-size:17px; line-height:1.6 }

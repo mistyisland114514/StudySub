@@ -15,6 +15,7 @@ public partial class TranslationSettingsWindow : Window
         try { _original = store.Load(); }
         catch { _original = new(); ResultText.Text = "原设置无法读取，请重新填写。"; }
         EndpointBox.Text = _original.Endpoint; ModelBox.Text = _original.Model;
+        IdleMinutesBox.Text = _original.IdleStopMinutes.ToString(System.Globalization.CultureInfo.InvariantCulture);
         ProviderBox.SelectedIndex = _original.Provider == "compatible" ? 1 : 0;
         Loaded += (_, _) => { SaveButton.Focus(); SettingsScroller.ScrollToTop(); Activate(); };
         try
@@ -96,7 +97,9 @@ public partial class TranslationSettingsWindow : Window
     { if (ApiPanel is not null) ApiPanel.IsEnabled = ProviderBox.SelectedIndex == 1; }
     private (TranslationSettings Settings, string Key) Draft()
     {
-        var settings = new TranslationSettings(ProviderBox.SelectedIndex == 1 ? "compatible" : "google", EndpointBox.Text.Trim(), ModelBox.Text.Trim());
+        if (!int.TryParse(IdleMinutesBox.Text.Trim(), out var idleMinutes) || idleMinutes is < 0 or > 1440)
+            throw new InvalidOperationException("无新字幕自动停止时间请输入 0 至 1440 的整数；0 表示关闭。");
+        var settings = new TranslationSettings(ProviderBox.SelectedIndex == 1 ? "compatible" : "google", EndpointBox.Text.Trim(), ModelBox.Text.Trim(), idleMinutes);
         settings.Validate();
         var key = KeyBox.Password.Trim();
         if (settings.Provider == "google") return (settings, "");
